@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/kilim-pencere",
+    "crates/ucbirim-ayar",
+    "crates/ucbirim-cekirdek",
+    "crates/ucbirim-tuval",
+    "crates/ucbirim-arayuz",
+    "crates/kilim-ucbirim",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
+egui_kittest = { version = "0.37.0", features = ["wgpu"] }
+# Public kaynak; yerel geliştirmede `rust/.cargo/config.toml` bunu `../kilim-tema` yoluna yamalar.
+kilim-tema = { git = "https://github.com/Ercaner1988/kilim-tema", rev = "116e971546131f73c9527e7ff38fee075fa49a99" }
+pollster = "1"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+thiserror = "2"
+rfd = { version = "0.17", default-features = false }
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# kilim-tema ile wgpu v30 surface-id sızıntı düzeltmesini hizala.
+[patch.crates-io]
+wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "2508e37" }
+wgpu-core = { git = "https://github.com/gfx-rs/wgpu", rev = "2508e37" }
+naga = { git = "https://github.com/gfx-rs/wgpu", rev = "2508e37" }
+naga-types = { git = "https://github.com/gfx-rs/wgpu", rev = "2508e37" }
+wgpu-hal = { git = "https://github.com/gfx-rs/wgpu", rev = "2508e37" }
+wgpu-types = { git = "https://github.com/gfx-rs/wgpu", rev = "2508e37" }
+wgpu-naga-bridge = { git = "https://github.com/gfx-rs/wgpu", rev = "2508e37" }

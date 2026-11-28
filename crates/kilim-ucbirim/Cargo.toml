@@ -1,0 +1,16 @@
+[package]
+name = "kilim-ucbirim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "alacritty_terminal + egui/wgpu (DirectX 12) + Kilim temalı sekmeli Windows uçbirimi"
+
+[[bin]]
+name = "kilim-ucbirim"
+path = "src/main.rs"
+
+[dependencies]
+kilim-pencere = { path = "../kilim-pencere" }
+kilim-tema.workspace = true
+ucbirim-arayuz = { path = "../ucbirim-arayuz" }
+ucbirim-ayar = { path = "../ucbirim-ayar" }

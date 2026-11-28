@@ -1,0 +1,19 @@
+[package]
+name = "ucbirim-arayuz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sekmeli ve bölünmüş Kilim uçbirim arayüzü: sekme çubuğu, kabuk menüsü, yapıştırma onayı, buyruk paleti ve ayarlar"
+
+[dependencies]
+egui.workspace = true
+kilim-pencere = { path = "../kilim-pencere" }
+kilim-tema.workspace = true
+rfd.workspace = true
+ucbirim-ayar = { path = "../ucbirim-ayar" }
+ucbirim-cekirdek = { path = "../ucbirim-cekirdek" }
+ucbirim-tuval = { path = "../ucbirim-tuval" }
+
+[dev-dependencies]
+eframe.workspace = true
+egui_kittest.workspace = true

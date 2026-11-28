@@ -1,0 +1,3 @@
+/target/
+# Yerel Cargo yaması (kilim-tema'yı kardeş klasöre bağlar); depoya girmez.
+/.cargo/

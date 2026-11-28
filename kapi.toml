@@ -1,0 +1,25 @@
+# kilim-ucbirim + kilim-pencere Altın Kapı kapsam beyanı.
+repo = "kilim-ucbirim"
+
+[boyut]
+arkayuz = "uygulanir"                  # Windows ConPTY + alacritty_terminal köprüsü
+onyuz = "uygulanir"                    # egui + wgpu (DirectX 12) + Kilim temalı arayüz
+veritabani = "uygulanmaz"
+makine_zararsizligi = "uygulanir"      # Kullanıcı seçtiği kabukları çalıştırır
+tedarik_guvenligi = "uygulanir"
+bellek_guvenligi = "uygulanir"         # Yalnız Win32 pencere alt-sınıflama unsafe'i (// SAFETY:)
+kimlik_yolu = "uygulanmaz"
+yayina_hazirlik = "uygulanir"
+kaynak_tuketimi = "uygulanir"          # Tepkisel çizim (boşta ~%0 CPU)
+ birlikte_calisabilirlik = "uygulanir" # Ortak kilim-pencere sandığı (Nazar + İbnünnedim + Uçbirim)
+karakter_yazimi = "uygulanir"
+hata_disiplini = "uygulanir"
+test_gercekciligi = "uygulanir"
+veri_dayanikliligi = "uygulanir"       # Atomik .tmp + rename TOML ayarı
+surum_izi = "uygulanmaz"
+belge_dogrulugu = "uygulanir"
+
+[dayaniklilik.yarim_yazim]
+dosya = "crates/ucbirim-ayar/src/lib.rs"
+islev = "atomik_yaz"
+yontem = "rename"

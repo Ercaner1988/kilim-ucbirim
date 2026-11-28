@@ -1,0 +1,12 @@
+[package]
+name = "ucbirim-ayar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "kilim-ucbirim için TOML yapılandırması, çakışmasız tuş kısayolları ve atomik kalıcılık"
+
+[dependencies]
+egui.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true

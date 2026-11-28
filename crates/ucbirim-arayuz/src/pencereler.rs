@@ -1,0 +1,449 @@
+//! Çok satırlı yapıştırma onay kutusu, Buyruk Paleti, Ayarlar, Geçmişte Arama,
+//! Sekme Yeniden Adlandırma ve Hakkında pencereleri (tümü duru Türkçe).
+
+use egui::{Align, Context, Key, Layout, RichText, ScrollArea, TextEdit, Window, vec2};
+use kilim_pencere::{Agirlik, TasarimPaleti, kart, zengin_metin};
+use kilim_tema::{Rol, RolVer, TemaTercihi, dugme, karsitlik_ayarla};
+use ucbirim_ayar::{Ayarlar, Eylem, GpuArkaUcSecimi};
+use ucbirim_cekirdek::{KabukProfili, YapistirmaAnalizi};
+
+fn kart_basligi(ui: &mut egui::Ui, metin: &str, palet: &TasarimPaleti) {
+    ui.label(zengin_metin(
+        metin,
+        14.0,
+        Agirlik::YariKalin,
+        palet.murekkep,
+    ));
+}
+
+#[derive(Clone, Debug)]
+pub enum YapistirmaKarari {
+    Iptal,
+    OlduguGibi(String),
+    TekSatir(String),
+}
+
+/// Çok satırlı veya birden fazla buyruk içeren pano yapıştırma onay penceresi.
+pub fn yapistirma_onayi_ciz(
+    ctx: &Context,
+    analiz: &YapistirmaAnalizi,
+    palet: &TasarimPaleti,
+) -> Option<YapistirmaKarari> {
+    let mut karar = None;
+    Window::new("Yapıştırma Onayı")
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .default_width(480.0)
+        .rol(Rol::Pencere)
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.horizontal(|ui| {
+                let renk = karsitlik_ayarla(palet.uyari, palet.yuzey, 3.0, &kilim_tema::acik());
+                ui.label(RichText::new("⚠").size(20.0).color(renk));
+                let mesaj = format!(
+                    "Panodaki metin {} satır içeriyor ve birden fazla buyruk çalıştırabilir.",
+                    analiz.satir_sayisi
+                );
+                ui.label(zengin_metin(
+                    mesaj,
+                    13.5,
+                    Agirlik::YariKalin,
+                    palet.murekkep,
+                ));
+            });
+
+            egui::Frame::new()
+                .fill(palet.zem)
+                .stroke(egui::Stroke::new(1.0, palet.cizgi))
+                .corner_radius(4)
+                .inner_margin(8)
+                .show(ui, |ui| {
+                    ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                        let onizleme = RichText::new(&analiz.onizleme)
+                            .monospace()
+                            .size(12.0)
+                            .color(palet.murekkep);
+                        ui.add(egui::Label::new(onizleme).wrap());
+                    });
+                });
+
+            ui.horizontal(|ui| {
+                if ui.add(dugme(ui, Rol::DugmeIkincil, "İptal")).clicked()
+                    || ui.input(|i| i.key_pressed(Key::Escape))
+                {
+                    karar = Some(YapistirmaKarari::Iptal);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(dugme(ui, Rol::DugmeBirincil, "Olduğu Gibi Yapıştır"))
+                        .clicked()
+                    {
+                        karar = Some(YapistirmaKarari::OlduguGibi(analiz.onizleme.clone()));
+                    }
+                    if ui
+                        .add(dugme(ui, Rol::DugmeIkincil, "Tek Satır Olarak Yapıştır"))
+                        .clicked()
+                    {
+                        karar = Some(YapistirmaKarari::TekSatir(analiz.tek_satir_hali.clone()));
+                    }
+                });
+            });
+        });
+    karar
+}
+
+#[derive(Clone, Debug)]
+pub enum PaletSecimi {
+    Eylem(Eylem),
+    Kabuk(KabukProfili),
+    YenidenAdlandir,
+    Kapat,
+}
+
+/// Palet satırı üretir: (görünen ad, kısayol, eylem) üçlüsü.
+macro_rules! eylem_satiri {
+    ($ad:expr, $kisayol:expr, $eylem:expr) => {
+        ($ad.into(), $kisayol, PaletSecimi::Eylem($eylem))
+    };
+}
+
+/// `Ctrl+Shift+P` Buyruk Paleti.
+pub fn buyruk_paleti_ciz(
+    ctx: &Context,
+    sorgu: &mut String,
+    profiller: &[KabukProfili],
+    palet: &TasarimPaleti,
+) -> Option<PaletSecimi> {
+    let mut secim = None;
+    let mut acik = true;
+
+    Window::new("Buyruk Paleti")
+        .open(&mut acik)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_TOP, vec2(0.0, 64.0))
+        .default_width(460.0)
+        .rol(Rol::Pencere)
+        .show(ctx, |ui| {
+            let r = ui.add(
+                TextEdit::singleline(sorgu)
+                    .hint_text("Buyruk veya kabuk ara…")
+                    .desired_width(f32::INFINITY),
+            );
+            r.request_focus();
+
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                secim = Some(PaletSecimi::Kapat);
+            }
+
+            let aranan = sorgu.trim().to_ascii_lowercase();
+            let mut adaylar: Vec<(String, &'static str, PaletSecimi)> = vec![
+                eylem_satiri!("Yeni Sekme (Varsayılan)", "Ctrl+Shift+T", Eylem::YeniSekme),
+                eylem_satiri!(
+                    "Sekmeyi veya Bölmeyi Kapat",
+                    "Ctrl+Shift+W",
+                    Eylem::SekmeVeyaBolmeKapat
+                ),
+                eylem_satiri!(
+                    "Dizin Seçerek Yeni Sekme Aç",
+                    "Ctrl+Shift+O",
+                    Eylem::DizinSecerekYeniSekme
+                ),
+                eylem_satiri!("Yatay Böl", "Alt+Shift+-", Eylem::YatayBol),
+                eylem_satiri!("Dikey Böl", "Alt+Shift++", Eylem::DikeyBol),
+                eylem_satiri!("Akıllı Böl", "Alt+Shift+D", Eylem::AkilliBol),
+                (
+                    "Etkin Sekmeyi Yeniden Adlandır".into(),
+                    "",
+                    PaletSecimi::YenidenAdlandir,
+                ),
+                eylem_satiri!("Kopyala", "Ctrl+Shift+C", Eylem::Kopyala),
+                eylem_satiri!("Yapıştır", "Ctrl+Shift+V", Eylem::Yapistir),
+                eylem_satiri!("Geçmişte Ara", "Ctrl+Shift+F", Eylem::GecmisteAra),
+                eylem_satiri!("Ayarlar", "Ctrl+,", Eylem::Ayarlar),
+                eylem_satiri!("Yazıyı Büyüt", "Ctrl++", Eylem::YaziBuyut),
+                eylem_satiri!("Yazıyı Küçült", "Ctrl+-", Eylem::YaziKucult),
+                eylem_satiri!("Yazı Boyutunu Sıfırla", "Ctrl+0", Eylem::YaziSifirla),
+            ];
+            for p in profiller {
+                adaylar.push((
+                    format!("Yeni Kabuk: {}", p.ad),
+                    "",
+                    PaletSecimi::Kabuk(p.clone()),
+                ));
+            }
+
+            ui.add_space(6.0);
+            ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                for (ad, kisayol, e) in adaylar {
+                    if !aranan.is_empty() && !ad.to_ascii_lowercase().contains(&aranan) {
+                        continue;
+                    }
+                    let satir = ui.horizontal(|ui| {
+                        let b = ui.selectable_label(false, ad);
+                        if !kisayol.is_empty() {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(zengin_metin(kisayol, 11.5, Agirlik::Normal, palet.soluk));
+                            });
+                        }
+                        b
+                    });
+                    if satir.inner.clicked() {
+                        secim = Some(e);
+                    }
+                }
+            });
+        });
+
+    if !acik && secim.is_none() {
+        secim = Some(PaletSecimi::Kapat);
+    }
+    secim
+}
+
+/// `Ctrl+,` Ayarlar penceresi.
+pub fn ayarlar_penceresi_ciz(
+    ctx: &Context,
+    acik: &mut bool,
+    ayar: &mut Ayarlar,
+    tercih: &mut TemaTercihi,
+    profiller: &[KabukProfili],
+    palet: &TasarimPaleti,
+    durum_mesaji: &mut Option<String>,
+) -> bool {
+    let mut degisti = false;
+    Window::new("Ayarlar")
+        .open(acik)
+        .collapsible(false)
+        .resizable(true)
+        .default_size(vec2(520.0, 520.0))
+        .rol(Rol::Pencere)
+        .show(ctx, |ui| {
+            ScrollArea::vertical().show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 12.0;
+
+                kart(ui, palet, |ui| {
+                    kart_basligi(ui, "Kilim Görünümü", palet);
+                    ui.horizontal(|ui| {
+                        if kilim_tema::tema_secici(ui, tercih) {
+                            tercih.kaydet("kilim-ucbirim");
+                            degisti = true;
+                        }
+                        ui.add_space(12.0);
+                        ui.label("Dış kenarlık:");
+                        degisti |= ui
+                            .add(
+                                egui::Slider::new(&mut ayar.kenarlik_kalinligi, 0.0..=32.0)
+                                    .suffix(" px"),
+                            )
+                            .changed();
+                    });
+                });
+
+                kart(ui, palet, |ui| {
+                    kart_basligi(ui, "Yazı Tipi ve Görünüm", palet);
+                    ui.horizontal(|ui| {
+                        ui.label("Yazı tipi:");
+                        degisti |= ui.text_edit_singleline(&mut ayar.yazi_tipi).changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Boyut:");
+                        degisti |= ui
+                            .add(egui::Slider::new(&mut ayar.yazi_boyutu, 9.0..=28.0).suffix(" pt"))
+                            .changed();
+                    });
+                    degisti |= kilim_tema::kutu(
+                        ui,
+                        &mut ayar.yol_cubugu_goster,
+                        "Alt çalışma dizini çubuğunu göster",
+                    )
+                    .changed();
+                    degisti |=
+                        kilim_tema::kutu(ui, &mut ayar.imlec_yanip_sonsun, "İmleç yanıp sönsün")
+                            .changed();
+                    ui.horizontal(|ui| {
+                        ui.label("Çizim arka ucu (wgpu):");
+                        let (dx12, vulkan) =
+                            ("DirectX 12 (Varsayılan)", "Vulkan Öncelikli (DX12 Yedek)");
+                        let secili_gpu = match ayar.gpu_arka_ucu {
+                            GpuArkaUcSecimi::DirectX12 => dx12,
+                            GpuArkaUcSecimi::VulkanOnceDirectX12 => vulkan,
+                        };
+                        egui::ComboBox::from_id_salt("gpu-arka-uc")
+                            .selected_text(secili_gpu)
+                            .show_ui(ui, |ui| {
+                                degisti |= ui
+                                    .selectable_value(
+                                        &mut ayar.gpu_arka_ucu,
+                                        GpuArkaUcSecimi::DirectX12,
+                                        dx12,
+                                    )
+                                    .changed();
+                                degisti |= ui
+                                    .selectable_value(
+                                        &mut ayar.gpu_arka_ucu,
+                                        GpuArkaUcSecimi::VulkanOnceDirectX12,
+                                        vulkan,
+                                    )
+                                    .changed();
+                            });
+                        ui.label(zengin_metin(
+                            "Yeniden başlatmada geçerlidir",
+                            11.0,
+                            Agirlik::Normal,
+                            palet.soluk,
+                        ));
+                    });
+                });
+
+                kart(ui, palet, |ui| {
+                    kart_basligi(ui, "Kabuk, Dizin ve Güvenlik", palet);
+                    ui.horizontal(|ui| {
+                        ui.label("Varsayılan kabuk:");
+                        let secili_ad = ayar
+                            .varsayilan_kabuk
+                            .as_deref()
+                            .and_then(|id| profiller.iter().find(|p| p.id == id))
+                            .map_or("Otomatik (İlk algılanan)", |p| p.ad.as_str());
+                        egui::ComboBox::from_id_salt("varsayilan-kabuk")
+                            .selected_text(secili_ad)
+                            .show_ui(ui, |ui| {
+                                for p in profiller {
+                                    let secili =
+                                        ayar.varsayilan_kabuk.as_deref() == Some(p.id.as_str());
+                                    if ui.selectable_label(secili, &p.ad).clicked() {
+                                        ayar.varsayilan_kabuk = Some(p.id.clone());
+                                        degisti = true;
+                                    }
+                                }
+                            });
+                    });
+
+                    ui.horizontal(|ui| {
+                        ui.label("Başlangıç dizini:");
+                        let mut d_str = ayar.varsayilan_dizin.clone().unwrap_or_default();
+                        if ui
+                            .add(
+                                TextEdit::singleline(&mut d_str).hint_text("Varsayılan (Masaüstü)"),
+                            )
+                            .changed()
+                        {
+                            ayar.varsayilan_dizin = (!d_str.trim().is_empty()).then_some(d_str);
+                            degisti = true;
+                        }
+                        if ui.add(dugme(ui, Rol::DugmeIkincil, "Seç…")).clicked()
+                            && let Some(secilen) = rfd::FileDialog::new().pick_folder()
+                        {
+                            ayar.varsayilan_dizin = Some(secilen.to_string_lossy().into_owned());
+                            degisti = true;
+                        }
+                    });
+
+                    degisti |= kilim_tema::kutu(
+                        ui,
+                        &mut ayar.cok_satirli_yapistirma_onayi,
+                        "Çok satırlı yapıştırmada onay sor",
+                    )
+                    .changed();
+                });
+
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(dugme(ui, Rol::DugmeBirincil, "Ayarları Kaydet"))
+                        .clicked()
+                    {
+                        *durum_mesaji = Some(match ayar.kaydet() {
+                            Ok(()) => "Ayarlar ucbirim.toml dosyasına kaydedildi.".into(),
+                            Err(e) => format!("Kaydedilemedi: {e}"),
+                        });
+                    }
+                    if let Some(y) = Ayarlar::dosya_yolu() {
+                        ui.label(zengin_metin(
+                            y.display().to_string(),
+                            11.0,
+                            Agirlik::Normal,
+                            palet.soluk,
+                        ));
+                    }
+                });
+                if let Some(m) = durum_mesaji {
+                    ui.label(zengin_metin(m.as_str(), 12.0, Agirlik::Orta, palet.vurgu));
+                }
+            });
+        });
+    degisti
+}
+
+/// Hakkında penceresi (`wgpu` adaptör bilgisi dahil).
+pub fn hakkinda_penceresi_ciz(
+    ctx: &Context,
+    acik: &mut bool,
+    gpu_ozet: &str,
+    palet: &TasarimPaleti,
+) {
+    Window::new("Hakkında — Kilim Uçbirim")
+        .open(acik)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .default_width(400.0)
+        .rol(Rol::Pencere)
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(zengin_metin(
+                "Kilim Uçbirim v0.1.0",
+                16.0,
+                Agirlik::YariKalin,
+                palet.murekkep,
+            ));
+            ui.label("alacritty_terminal + Windows ConPTY + egui/wgpu (DirectX 12) + kilim-tema");
+            ui.separator();
+            ui.label(zengin_metin(
+                format!("Çizim Bağdaştırıcısı: {gpu_ozet}"),
+                12.0,
+                Agirlik::Normal,
+                palet.soluk,
+            ));
+            ui.label(zengin_metin(
+                "Ortak pencere katmanı: kilim-pencere (Uçbirim · Nazar · İbnünnedim)",
+                12.0,
+                Agirlik::Normal,
+                palet.soluk,
+            ));
+        });
+}
+
+/// Sekme yeniden adlandırma iletişim kutusu.
+pub fn yeniden_adlandir_penceresi_ciz(
+    ctx: &Context,
+    ad_tamponu: &mut String,
+    palet: &TasarimPaleti,
+) -> Option<Option<String>> {
+    let mut sonuc = None;
+    Window::new("Sekmeyi Yeniden Adlandır")
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .default_width(340.0)
+        .rol(Rol::Pencere)
+        .show(ctx, |ui| {
+            let _ = palet;
+            let r = ui.add(TextEdit::singleline(ad_tamponu).desired_width(f32::INFINITY));
+            r.request_focus();
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.add(dugme(ui, Rol::DugmeIkincil, "İptal")).clicked()
+                    || ui.input(|i| i.key_pressed(Key::Escape))
+                {
+                    sonuc = Some(None);
+                }
+                if ui.add(dugme(ui, Rol::DugmeBirincil, "Uygula")).clicked()
+                    || ui.input(|i| i.key_pressed(Key::Enter))
+                {
+                    sonuc = Some(Some(ad_tamponu.clone()));
+                }
+            });
+        });
+    sonuc
+}

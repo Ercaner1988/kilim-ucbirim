@@ -1,0 +1,13 @@
+[package]
+name = "ucbirim-tuval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Piksel-hizalı (%125 DPI uyumlu) wgpu/egui uçbirim tuvali, kutu-çizim glifleri, girdi köprüsü ve bölme ağacı"
+
+[dependencies]
+egui.workspace = true
+kilim-pencere = { path = "../kilim-pencere" }
+kilim-tema.workspace = true
+ucbirim-ayar = { path = "../ucbirim-ayar" }
+ucbirim-cekirdek = { path = "../ucbirim-cekirdek" }

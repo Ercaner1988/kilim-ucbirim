@@ -1,0 +1,19 @@
+[package]
+name = "kilim-pencere"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Nazar, İbnünnedim ve Kilim Uçbirim için ortak Win32 kenarlıksız pencere, wgpu (DX12) ve Kilim tasarım katmanı"
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+kilim-tema.workspace = true
+pollster.workspace = true
+raw-window-handle.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
