@@ -1,11 +1,17 @@
 //! Çok satırlı yapıştırma onay kutusu, Buyruk Paleti, Ayarlar, Geçmişte Arama,
 //! Sekme Yeniden Adlandırma ve Hakkında pencereleri (tümü duru Türkçe).
 
-use egui::{Align, Context, Key, Layout, RichText, ScrollArea, TextEdit, Window, vec2};
+use egui::{
+    Align, Context, Key, Layout, Response, RichText, Role, ScrollArea, TextEdit, WidgetInfo,
+    Window, vec2,
+};
 use kilim_pencere::{Agirlik, TasarimPaleti, kart, zengin_metin};
-use kilim_tema::{Rol, RolVer, TemaTercihi, dugme, karsitlik_ayarla};
-use ucbirim_ayar::{Ayarlar, Eylem, GpuArkaUcSecimi};
+use kilim_tema::{
+    PencereDugmesi, Rol, RolVer, TemaTercihi, dugme, karsitlik_ayarla, pencere_dugmesi,
+};
+use ucbirim_ayar::{Ayarlar, Eylem, GpuArkaUcSecimi, SekmeKenarlikRengi};
 use ucbirim_cekirdek::{KabukProfili, YapistirmaAnalizi};
+use ucbirim_tuval::UcbirimRenkleri;
 
 fn kart_basligi(ui: &mut egui::Ui, metin: &str, palet: &TasarimPaleti) {
     ui.label(zengin_metin(
@@ -14,6 +20,23 @@ fn kart_basligi(ui: &mut egui::Ui, metin: &str, palet: &TasarimPaleti) {
         Agirlik::YariKalin,
         palet.murekkep,
     ));
+}
+
+/// Pencere kapatma işlevi için Kilim'in kırmızı akik boncuğu.
+pub fn kapatma_boncugu(ui: &mut egui::Ui, id: &'static str, etiket: &'static str) -> Response {
+    ui.push_id(id, |ui| {
+        let response = pencere_dugmesi(ui, PencereDugmesi::Gizle, 20.0);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), etiket));
+        response.on_hover_text(etiket)
+    })
+    .inner
+}
+
+fn kapatma_boncugu_satiri(ui: &mut egui::Ui, id: &'static str, etiket: &'static str) -> bool {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        kapatma_boncugu(ui, id, etiket).clicked()
+    })
+    .inner
 }
 
 #[derive(Clone, Debug)]
@@ -116,16 +139,19 @@ pub fn buyruk_paleti_ciz(
     palet: &TasarimPaleti,
 ) -> Option<PaletSecimi> {
     let mut secim = None;
-    let mut acik = true;
 
     Window::new("Buyruk Paleti")
-        .open(&mut acik)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_TOP, vec2(0.0, 64.0))
         .default_width(460.0)
         .rol(Rol::Pencere)
         .show(ctx, |ui| {
+            if kapatma_boncugu_satiri(ui, "buyruk-palet-kapat", "Buyruk paletini kapat") {
+                secim = Some(PaletSecimi::Kapat);
+                return;
+            }
+
             let r = ui.add(
                 TextEdit::singleline(sorgu)
                     .hint_text("Buyruk veya kabuk ara…")
@@ -159,10 +185,15 @@ pub fn buyruk_paleti_ciz(
                     PaletSecimi::YenidenAdlandir,
                 ),
                 eylem_satiri!("Kopyala", "Ctrl+Shift+C", Eylem::Kopyala),
-                eylem_satiri!("Yapıştır", "Ctrl+Shift+V", Eylem::Yapistir),
+                eylem_satiri!("Yapıştır", "Ctrl+Shift+V / Shift+Insert", Eylem::Yapistir),
                 eylem_satiri!("Geçmişte Ara", "Ctrl+Shift+F", Eylem::GecmisteAra),
+                eylem_satiri!(
+                    "Geçmişte Geriye Ara",
+                    "Ctrl+Shift+B",
+                    Eylem::GecmisteGeriAra
+                ),
                 eylem_satiri!("Ayarlar", "Ctrl+,", Eylem::Ayarlar),
-                eylem_satiri!("Yazıyı Büyüt", "Ctrl++", Eylem::YaziBuyut),
+                eylem_satiri!("Yazıyı Büyüt", "Ctrl+=/Ctrl++", Eylem::YaziBuyut),
                 eylem_satiri!("Yazıyı Küçült", "Ctrl+-", Eylem::YaziKucult),
                 eylem_satiri!("Yazı Boyutunu Sıfırla", "Ctrl+0", Eylem::YaziSifirla),
             ];
@@ -196,9 +227,6 @@ pub fn buyruk_paleti_ciz(
             });
         });
 
-    if !acik && secim.is_none() {
-        secim = Some(PaletSecimi::Kapat);
-    }
     secim
 }
 
@@ -214,12 +242,16 @@ pub fn ayarlar_penceresi_ciz(
 ) -> bool {
     let mut degisti = false;
     Window::new("Ayarlar")
-        .open(acik)
         .collapsible(false)
         .resizable(true)
         .default_size(vec2(520.0, 520.0))
         .rol(Rol::Pencere)
         .show(ctx, |ui| {
+            if kapatma_boncugu_satiri(ui, "ayarlar-kapat", "Ayarları kapat") {
+                *acik = false;
+                return;
+            }
+
             ScrollArea::vertical().show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 12.0;
 
@@ -239,10 +271,35 @@ pub fn ayarlar_penceresi_ciz(
                             )
                             .changed();
                     });
+                    ui.horizontal(|ui| {
+                        ui.label("Sekme kenarlığı:");
+                        let secili = match ayar.sekme_kenarlik_rengi {
+                            SekmeKenarlikRengi::Firuze => "Firuze (turkuaz)",
+                            SekmeKenarlikRengi::Akik => "Akik (kırmızı)",
+                        };
+                        egui::ComboBox::from_id_salt("sekme-kenarlik-rengi")
+                            .selected_text(secili)
+                            .show_ui(ui, |ui| {
+                                degisti |= ui
+                                    .selectable_value(
+                                        &mut ayar.sekme_kenarlik_rengi,
+                                        SekmeKenarlikRengi::Firuze,
+                                        "Firuze (turkuaz)",
+                                    )
+                                    .changed();
+                                degisti |= ui
+                                    .selectable_value(
+                                        &mut ayar.sekme_kenarlik_rengi,
+                                        SekmeKenarlikRengi::Akik,
+                                        "Akik (kırmızı)",
+                                    )
+                                    .changed();
+                            });
+                    });
                 });
 
-                kart(ui, palet, |ui| {
-                    kart_basligi(ui, "Yazı Tipi ve Görünüm", palet);
+            kart(ui, palet, |ui| {
+                kart_basligi(ui, "Yazı Tipi ve Görünüm", palet);
                     ui.horizontal(|ui| {
                         ui.label("Yazı tipi:");
                         degisti |= ui.text_edit_singleline(&mut ayar.yazi_tipi).changed();
@@ -295,6 +352,52 @@ pub fn ayarlar_penceresi_ciz(
                             palet.soluk,
                         ));
                     });
+                });
+
+                kart(ui, palet, |ui| {
+                    kart_basligi(ui, "Uçbirim Zemini", palet);
+                    ui.horizontal(|ui| {
+                        ui.label("Zemin rengi:");
+                        let mut renk = UcbirimRenkleri::kilimden(palet, ayar).arka_plan_opak;
+                        if egui::color_picker::color_edit_button_srgba(
+                            ui,
+                            &mut renk,
+                            egui::color_picker::Alpha::Opaque,
+                        )
+                        .changed()
+                        {
+                            let [r, g, b, _] = renk.to_srgba_unmultiplied();
+                            ayar.terminal_zemin_rengi = Some([r, g, b]);
+                            degisti = true;
+                        }
+                        if ayar.terminal_zemin_rengi.is_some()
+                            && ui
+                                .add(dugme(ui, Rol::DugmeIkincil, "Tema varsayılanı"))
+                                .clicked()
+                        {
+                            ayar.terminal_zemin_rengi = None;
+                            degisti = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Opaklık:");
+                        degisti |= ui
+                            .add(
+                                egui::Slider::new(
+                                    &mut ayar.terminal_zemin_opakligi,
+                                    ucbirim_ayar::ZEMIN_OPAKLIGI_ENAZ
+                                        ..=ucbirim_ayar::ZEMIN_OPAKLIGI_ENCOK,
+                                )
+                                .suffix("%"),
+                            )
+                            .changed();
+                    });
+                    ui.label(zengin_metin(
+                        "Düşük opaklık, arkadaki parşömen dokusunu daha görünür yapar.",
+                        11.5,
+                        Agirlik::Normal,
+                        palet.soluk,
+                    ));
                 });
 
                 kart(ui, palet, |ui| {
@@ -383,13 +486,16 @@ pub fn hakkinda_penceresi_ciz(
     palet: &TasarimPaleti,
 ) {
     Window::new("Hakkında — Kilim Uçbirim")
-        .open(acik)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .default_width(400.0)
         .rol(Rol::Pencere)
         .show(ctx, |ui| {
+            if kapatma_boncugu_satiri(ui, "hakkinda-kapat", "Hakkında penceresini kapat") {
+                *acik = false;
+                return;
+            }
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(zengin_metin(
                 "Kilim Uçbirim v0.1.0",

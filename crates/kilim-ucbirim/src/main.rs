@@ -25,8 +25,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         her_zaman_ustte: false,
         varsayilan_varyant: Varyant::CamGobegiAltin,
         wgpu_arka_uc,
-        dugme_stili: PencereDugmeStili::WindowsKilim,
-        simge: None,
+        dugme_stili: PencereDugmeStili::Boncuk,
+        simge: kilim_pencere::eframe::icon_data::from_png_bytes(include_bytes!(
+            "../../../assets/kilim-ucbirim-icon.png"
+        ))
+        .ok()
+        .map(std::sync::Arc::new),
     };
 
     kilim_pencere::calistir(pencere_ayari, |cc, _| UcbirimUygulamasi::yeni(cc))?;

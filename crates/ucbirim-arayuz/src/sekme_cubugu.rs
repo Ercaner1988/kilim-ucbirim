@@ -2,9 +2,12 @@
 
 use egui::{
     Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Layout, Margin,
-    PopupCloseBehavior, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+    PopupCloseBehavior, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2,
 };
 use kilim_pencere::{Agirlik, PencereDenetimi, TasarimPaleti, piksele_yuvarla, yazi_tipi};
+use kilim_tema::{PencereDugmesi, pencere_dugmesi};
+use ucbirim_ayar::SekmeKenarlikRengi;
 use ucbirim_cekirdek::{KabukProfili, KabukTuru};
 use ucbirim_tuval::BolmeDugumu;
 
@@ -62,6 +65,7 @@ pub fn sekme_cubugunu_ciz(
     sekmeler: &[Sekme],
     etkin: usize,
     profiller: &[KabukProfili],
+    kenarlik_rengi: SekmeKenarlikRengi,
     palet: &TasarimPaleti,
     denetim: &mut PencereDenetimi,
     suruklenen_idx: &mut Option<usize>,
@@ -105,6 +109,7 @@ pub fn sekme_cubugunu_ciz(
                                     etkin_mi,
                                     sekme_genisligi,
                                     satir_h - 4.0,
+                                    kenarlik_rengi,
                                     palet,
                                     ppp,
                                 );
@@ -207,22 +212,55 @@ pub fn sekme_cubugunu_ciz(
 
 #[rustfmt::skip]
 #[allow(clippy::too_many_arguments)]
-fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: f32, yukseklik: f32, palet: &TasarimPaleti, ppp: f32) -> (egui::Response, bool) {
+fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: f32, yukseklik: f32, kenarlik_rengi: SekmeKenarlikRengi, palet: &TasarimPaleti, ppp: f32) -> (egui::Response, bool) {
     let (rect, cevap) = ui.allocate_exact_size(vec2(genislik, yukseklik), Sense::click_and_drag());
     let r = piksele_yuvarla(rect, ppp);
     let kapat_rect = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(18.0, 18.0));
-    let kapat_cevap = ui.interact(kapat_rect, ui.make_persistent_id(("kapat", sekme.id)), Sense::click());
+    let mut kapat_tiklandi = false;
     if ui.is_rect_visible(r) {
         let p = ui.painter();
         let ust_kose = CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 };
-        if etkin {
-            p.rect_filled(r, ust_kose, palet.yuzey);
-            p.rect_stroke(r, ust_kose, Stroke::new(1.0, palet.cizgi), StrokeKind::Inside);
-            let serit = Rect::from_min_max(r.min, pos2(r.right(), r.top() + 2.5));
-            p.rect_filled(serit, ust_kose, palet.vurgu);
+        let dolgu = if etkin {
+            palet.yuzey
+        } else if cevap.hovered() {
+            palet.yuzey.gamma_multiply(0.55)
         } else {
-            let dolgu = if cevap.hovered() { palet.yuzey.gamma_multiply(0.55) } else { Color32::TRANSPARENT };
-            p.rect_filled(r, ust_kose, dolgu);
+            Color32::TRANSPARENT
+        };
+        p.rect_filled(r, ust_kose, dolgu);
+
+        let kenarlik = sekme_kenarlik_rengi(kenarlik_rengi, palet);
+        let kenarlik_opakligi = if etkin { 1.0 } else { 0.46 };
+        let kenarlik_stroke = Stroke::new(
+            if etkin { 1.6 } else { 1.0 },
+            kenarlik.gamma_multiply(kenarlik_opakligi),
+        );
+        // Renkli dokuma bandı ve tekrarlanan baklavalar, bütün sekmelerde görünür bir Kilim
+        // kenarlığı kurar; kapatma boncuğu ve metin bu dar üst bandın dışında kalır.
+        let serit = Rect::from_min_max(r.min, pos2(r.right(), r.top() + 3.5));
+        p.rect_filled(
+            serit,
+            ust_kose,
+            kenarlik.gamma_multiply(kenarlik_opakligi),
+        );
+        p.rect_stroke(r, ust_kose, kenarlik_stroke, StrokeKind::Inside);
+        let motif_stroke = Stroke::new(
+            1.0,
+            palet.yuzey.gamma_multiply(if etkin { 0.9 } else { 0.65 }),
+        );
+        let motif_y = r.top() + 1.75;
+        let motif_sayisi = ((r.width() - 14.0) / 12.0).floor().max(1.0) as usize;
+        for i in 0..=motif_sayisi {
+            let x = r.left() + 7.0 + (r.width() - 14.0) * i as f32 / motif_sayisi as f32;
+            let s = 2.0;
+            let sol = pos2(x - s, motif_y);
+            let ust = pos2(x, motif_y - s * 0.55);
+            let sag = pos2(x + s, motif_y);
+            let alt = pos2(x, motif_y + s * 0.55);
+            p.line_segment([sol, ust], motif_stroke);
+            p.line_segment([ust, sag], motif_stroke);
+            p.line_segment([sag, alt], motif_stroke);
+            p.line_segment([alt, sol], motif_stroke);
         }
         let metin_rengi = if etkin { palet.murekkep } else { palet.soluk };
         let rozet = sekme.etkin_kabuk_turu().rozet();
@@ -237,16 +275,28 @@ fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: 
         let galley = p.layout_no_wrap(sekme.gorunen_baslik(), yazi_tipi(12.5, agirlik), metin_rengi);
         let kesik_alan = Rect::from_min_max(pos2(metin_x, r.top()), pos2(metin_x + metin_max_w, r.bottom()));
         p.with_clip_rect(kesik_alan).galley(pos2(metin_x, r.center().y - galley.size().y * 0.5), galley, metin_rengi);
-        if kapat_cevap.hovered() { p.rect_filled(kapat_rect, CornerRadius::same(4), palet.uzerinde_yikama); }
-        let x_renk = match (kapat_cevap.hovered(), etkin) {
-            (true, _) => palet.hata,
-            (_, true) => palet.murekkep,
-            _ => palet.soluk,
-        };
-        p.text(kapat_rect.center(), Align2::CENTER_CENTER, "×", FontId::proportional(13.0), x_renk);
+        // Kilim teması kırmızı (akik) boncuk kapatma düğmesi; başlık çubuğundaki `Gizle` ile aynı desen.
+        let kapat_cevap = ui
+            .scope_builder(UiBuilder::new().id_salt(("kapat", sekme.id)).max_rect(kapat_rect), |ui| {
+                pencere_dugmesi(ui, PencereDugmesi::Gizle, kapat_rect.width())
+            })
+            .inner;
+        kapat_cevap.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Sekmeyi kapat"));
+        kapat_tiklandi = kapat_cevap.clicked();
     }
     let _ = idx;
-    (cevap.on_hover_cursor(CursorIcon::Default), kapat_cevap.clicked())
+    (cevap.on_hover_cursor(CursorIcon::Default), kapat_tiklandi)
+}
+
+fn sekme_kenarlik_rengi(secim: SekmeKenarlikRengi, palet: &TasarimPaleti) -> Color32 {
+    match secim {
+        // Firuze iki temada ayrı tonlanır: açık Semerkant kâğıdında koyu turkuaz, koyu
+        // abanozda açık firuze. Tek ton kullanıldığında koyu temada karşıtlık sınıra
+        // düşüyordu (`sinama::sekme_kenarligi_iki_temada_okunur`).
+        SekmeKenarlikRengi::Firuze if palet.koyu_mu => Color32::from_rgb(0x5C, 0xC3, 0xC9),
+        SekmeKenarlikRengi::Firuze => Color32::from_rgb(0x0E, 0x7C, 0x86),
+        SekmeKenarlikRengi::Akik => palet.hata,
+    }
 }
 
 fn baslik_ikon_dugmesi(
@@ -393,6 +443,75 @@ fn menu_satiri(
         }
     }
     cevap.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    use kilim_tema::{Aydinlik, TemaTercihi, Varyant};
+
+    fn palet(koyu_mu: bool) -> TasarimPaleti {
+        let ctx = egui::Context::default();
+        let mut tercih = TemaTercihi::varsayilan(Varyant::CamGobegiAltin);
+        tercih.aydinlik = if koyu_mu {
+            Aydinlik::Koyu
+        } else {
+            Aydinlik::Acik
+        };
+        kilim_tema::giydir(&ctx, &tercih);
+        TasarimPaleti::baglamdan(&ctx)
+    }
+
+    fn parlaklik(renk: Color32) -> f32 {
+        let [r, g, b, _] = renk.to_srgba_unmultiplied();
+        let kanal = |k: u8| {
+            let x = f32::from(k) / 255.0;
+            if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * kanal(r) + 0.7152 * kanal(g) + 0.0722 * kanal(b)
+    }
+
+    fn karsitlik(a: Color32, b: Color32) -> f32 {
+        let (a, b) = (parlaklik(a), parlaklik(b));
+        let (buyuk, kucuk) = if a > b { (a, b) } else { (b, a) };
+        (buyuk + 0.05) / (kucuk + 0.05)
+    }
+
+    #[test]
+    fn sekme_kenarligi_firuze_ve_akik_secimine_gore_degisir() {
+        for koyu_mu in [false, true] {
+            let p = palet(koyu_mu);
+            assert_ne!(
+                sekme_kenarlik_rengi(SekmeKenarlikRengi::Firuze, &p),
+                sekme_kenarlik_rengi(SekmeKenarlikRengi::Akik, &p)
+            );
+        }
+        assert_eq!(
+            sekme_kenarlik_rengi(SekmeKenarlikRengi::Firuze, &palet(false)),
+            Color32::from_rgb(0x0E, 0x7C, 0x86)
+        );
+    }
+
+    /// 3.5 px dokuma bandı metin değil, ama seçilebilir bir kenarlık göstergesi:
+    /// WCAG metin-dışı ölçütü olan 3:1 iki temada da tutmalı.
+    #[test]
+    fn sekme_kenarligi_iki_temada_okunur() {
+        for koyu_mu in [false, true] {
+            let p = palet(koyu_mu);
+            for secim in [SekmeKenarlikRengi::Firuze, SekmeKenarlikRengi::Akik] {
+                let renk = sekme_kenarlik_rengi(secim, &p);
+                let olcum = karsitlik(renk, p.yuzey);
+                assert!(
+                    olcum >= 3.0,
+                    "{secim:?} koyu_mu={koyu_mu}: yüzeye karşı karşıtlık {olcum:.2} < 3.0"
+                );
+            }
+        }
+    }
 }
 
 fn kabuk_rozet_rengi(tur: KabukTuru, palet: &TasarimPaleti) -> Color32 {

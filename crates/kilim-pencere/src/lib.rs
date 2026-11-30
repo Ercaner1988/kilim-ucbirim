@@ -58,6 +58,9 @@ where
         multisampling: 0,
         depth_buffer: 0,
         stencil_buffer: 0,
+        // Uçbirimde düz Ctrl+C/Ctrl+V kabuğa gider; pano kısayolları uygulama
+        // düzeyinde Ctrl+Shift+C/V ile çözümlenir (Alacritty varsayılanı).
+        clipboard_shortcuts: false,
         viewport,
         ..Default::default()
     };

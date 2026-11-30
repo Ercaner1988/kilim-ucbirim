@@ -246,7 +246,7 @@ fn yaprak_ciz(
         ui.ctx().copy_text(pano);
     }
 
-    let renkler = UcbirimRenkleri::kilimden(palet);
+    let renkler = UcbirimRenkleri::kilimden(palet, ayar);
     let ppp = ui.ctx().pixels_per_point();
     let yol_cubugu_h = if ayar.yol_cubugu_goster { 24.0 } else { 0.0 };
 
@@ -443,6 +443,10 @@ fn izgarayi_ciz(
 
         if hucre.cell.flags.contains(Flags::INVERSE) {
             std::mem::swap(&mut fg, &mut bg);
+            // Ters videoda zemin yazı rengi olur; saydam zemin yazıyı da saydamlaştırmasın.
+            if fg == renkler.arka_plan {
+                fg = renkler.arka_plan_opak;
+            }
         }
         if hucre.cell.flags.contains(Flags::DIM) {
             fg = fg.gamma_multiply(0.66);

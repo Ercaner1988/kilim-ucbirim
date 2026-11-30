@@ -10,7 +10,7 @@ use kilim_pencere::{
 use kilim_tema::{Rol, RolVer, TemaTercihi, Varyant};
 use pencereler::{
     PaletSecimi, YapistirmaKarari, ayarlar_penceresi_ciz, buyruk_paleti_ciz,
-    hakkinda_penceresi_ciz, yapistirma_onayi_ciz, yeniden_adlandir_penceresi_ciz,
+    hakkinda_penceresi_ciz, kapatma_boncugu, yapistirma_onayi_ciz, yeniden_adlandir_penceresi_ciz,
 };
 use sekme_cubugu::{Sekme, SekmeEylemi, sekme_cubugunu_ciz};
 use std::path::PathBuf;
@@ -51,6 +51,7 @@ pub struct UcbirimUygulamasi {
     arama_etkin_idx: usize,
     yeniden_adlandir_idx: Option<usize>,
     yeniden_adlandir_tampon: String,
+    onceki_modal_acik: bool,
 }
 
 impl UcbirimUygulamasi {
@@ -88,6 +89,7 @@ impl UcbirimUygulamasi {
             arama_etkin_idx: 0,
             yeniden_adlandir_idx: None,
             yeniden_adlandir_tampon: String::new(),
+            onceki_modal_acik: false,
         };
 
         let bas_dizin = app.ayar.etkin_baslangic_dizini();
@@ -350,6 +352,13 @@ impl UcbirimUygulamasi {
                     self.arama_eslesmeleri.clear();
                 }
             }
+            Eylem::GecmisteGeriAra => {
+                // Alacritty `Ctrl+Shift+B`: aramayı aç ve önceki eşleşmeye git.
+                if !self.arama_acik {
+                    self.arama_acik = true;
+                }
+                self.arama_git(false);
+            }
             Eylem::DizinSecerekYeniSekme => {
                 if let Some(secilen) = rfd::FileDialog::new().pick_folder() {
                     let profil = self.varsayilan_profil();
@@ -392,6 +401,16 @@ impl UcbirimUygulamasi {
             || self.hakkinda_acik
             || self.yeniden_adlandir_idx.is_some()
             || self.arama_acik;
+
+        // Pencere kapanınca metin kutusunun klavye odağı kalmasın; aksi hâlde
+        // egui `Ctrl+B` gibi tuşları gizli TextEdit'e yutar ve uçbirim kısayolu çalışmaz.
+        if self.onceki_modal_acik
+            && !modal_acik
+            && let Some(odak) = ctx.memory(|m| m.focused())
+        {
+            ctx.memory_mut(|m| m.surrender_focus(odak));
+        }
+        self.onceki_modal_acik = modal_acik;
 
         if modal_acik {
             return;
@@ -607,7 +626,9 @@ impl UcbirimUygulamasi {
                     if ui.small_button("↓").clicked() {
                         self.arama_git(true);
                     }
-                    if ui.small_button("×").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if kapatma_boncugu(ui, "gecmis-arama-kapat", "Aramayı kapat").clicked()
+                        || ui.input(|i| i.key_pressed(Key::Escape))
+                    {
                         kapansin = true;
                     }
                 });
@@ -635,6 +656,7 @@ impl KilimUygulama for UcbirimUygulamasi {
             &self.sekmeler,
             self.etkin_sekme,
             &self.profiller,
+            self.ayar.sekme_kenarlik_rengi,
             &palet,
             denetim,
             &mut self.suruklenen_sekme,

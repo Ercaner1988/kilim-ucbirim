@@ -7,9 +7,23 @@ pub mod profil;
 pub use kisayol::{Eylem, KisayolAyarlari, TusBirlesimi};
 pub use profil::OzelKabuk;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
+
+/// Terminal zemin opaklığının (yüzde) alt ve üst sınırı.
+pub const ZEMIN_OPAKLIGI_ENAZ: u8 = 0;
+pub const ZEMIN_OPAKLIGI_ENCOK: u8 = 100;
+
+/// Elle düzenlenmiş TOML'da aralık dışı tamsayı (`-5`, `300` vb.) tüm dosyayı reddettirmesin diye
+/// opaklığı geniş tamsayı olarak okuyup `0..=100` aralığına sıkıştırır.
+fn zemin_opakligi_oku<'de, D: Deserializer<'de>>(cozucu: D) -> Result<u8, D::Error> {
+    let ham = i64::deserialize(cozucu)?;
+    Ok(ham.clamp(
+        i64::from(ZEMIN_OPAKLIGI_ENAZ),
+        i64::from(ZEMIN_OPAKLIGI_ENCOK),
+    ) as u8)
+}
 
 #[derive(Debug, Error)]
 pub enum AyarHatasi {
@@ -30,6 +44,17 @@ pub enum GpuArkaUcSecimi {
     VulkanOnceDirectX12,
 }
 
+/// Sekme kenarlığının Kilim renk ailesi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SekmeKenarlikRengi {
+    /// Firuze/turkuaz: varsayılan Kilim vurgu rengi.
+    #[default]
+    Firuze,
+    /// Akik/kırmızı: sıcak Kilim vurgu rengi.
+    Akik,
+}
+
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ayarlar {
@@ -44,6 +69,15 @@ pub struct Ayarlar {
     pub kaydirma_gecmisi: usize,
     pub kenarlik_kalinligi: f32,
     pub gpu_arka_ucu: GpuArkaUcSecimi,
+    /// Sekme kenarlığının Kilim renk ailesi; eski dosyalarda varsayılanı `Firuze` olur.
+    pub sekme_kenarlik_rengi: SekmeKenarlikRengi,
+    /// Terminal zemin rengi (RGB). `None` ise etkin Kilim temasının varsayılan zemini kullanılır.
+    /// TOML'da `terminal_zemin_rengi = [28, 24, 20]`; açık ve koyu temada aynı renk uygulanır.
+    /// (Değer alanları tablolardan önce gelmelidir: sıra TOML çıktısını etkiler.)
+    pub terminal_zemin_rengi: Option<[u8; 3]>,
+    /// Terminal zemin opaklığı, yüzde olarak `0..=100` (100 = tam opak, 0 = tam saydam).
+    #[serde(deserialize_with = "zemin_opakligi_oku")]
+    pub terminal_zemin_opakligi: u8,
     pub ozel_kabuklar: Vec<OzelKabuk>,
     pub kisayollar: KisayolAyarlari,
 }
@@ -62,6 +96,9 @@ impl Default for Ayarlar {
             kaydirma_gecmisi: 10_000,
             kenarlik_kalinligi: 6.0,
             gpu_arka_ucu: GpuArkaUcSecimi::DirectX12,
+            sekme_kenarlik_rengi: SekmeKenarlikRengi::Firuze,
+            terminal_zemin_rengi: None,
+            terminal_zemin_opakligi: ZEMIN_OPAKLIGI_ENCOK,
             ozel_kabuklar: Vec::new(),
             kisayollar: KisayolAyarlari::default(),
         }
@@ -113,6 +150,20 @@ impl Ayarlar {
         self.satir_yuksekligi_carpani = self.satir_yuksekligi_carpani.clamp(1.0, 1.8);
         self.kaydirma_gecmisi = self.kaydirma_gecmisi.clamp(500, 100_000);
         self.kenarlik_kalinligi = self.kenarlik_kalinligi.clamp(0.0, 32.0);
+        self.terminal_zemin_opakligi = self
+            .terminal_zemin_opakligi
+            .clamp(ZEMIN_OPAKLIGI_ENAZ, ZEMIN_OPAKLIGI_ENCOK);
+    }
+
+
+    /// Zemin opaklığının `0..=255` alfa karşılığı (en yakına yuvarlar; 100 → 255, 50 → 128, 0 → 0).
+    /// Alan aralık dışıysa önce sınıra çekilir.
+    pub fn terminal_zemin_alfasi(&self) -> u8 {
+        let yuzde = u16::from(
+            self.terminal_zemin_opakligi
+                .clamp(ZEMIN_OPAKLIGI_ENAZ, ZEMIN_OPAKLIGI_ENCOK),
+        );
+        ((yuzde * 255 + 50) / 100) as u8
     }
 
     /// Güvenli başlangıç dizini: asla `C:\Windows\System32` dönmez.
@@ -191,6 +242,23 @@ mod sinama {
     }
 
     #[test]
+    fn sekme_kenarligi_eski_tomlda_firuze_ve_secim_kalici() {
+        let eski: Ayarlar = toml::from_str("yazi_tipi = 'Cascadia Mono'")
+            .expect("eski TOML eksik yeni alanla okunmalı");
+        assert_eq!(eski.sekme_kenarlik_rengi, SekmeKenarlikRengi::Firuze);
+
+        for renk in [SekmeKenarlikRengi::Firuze, SekmeKenarlikRengi::Akik] {
+            let ayar = Ayarlar {
+                sekme_kenarlik_rengi: renk,
+                ..Default::default()
+            };
+            let metin = toml::to_string_pretty(&ayar).expect("sekme rengi yazılmalı");
+            let cozulen: Ayarlar = toml::from_str(&metin).expect("sekme rengi okunmalı");
+            assert_eq!(cozulen.sekme_kenarlik_rengi, renk);
+        }
+    }
+
+    #[test]
     fn gpu_arka_ucu_toml_gidip_gelir() {
         for (secim, ad) in [
             (GpuArkaUcSecimi::DirectX12, "DirectX12"),
@@ -209,6 +277,95 @@ mod sinama {
         let varsayilan: Ayarlar = toml::from_str("yazi_tipi = 'Cascadia Mono'")
             .expect("eksik alan varsayılanı kullanmalı");
         assert_eq!(varsayilan.gpu_arka_ucu, GpuArkaUcSecimi::DirectX12);
+    }
+
+    #[test]
+    fn zemin_alanlari_varsayilani_tema_zemini_ve_tam_opaklik_olur() {
+        let a = Ayarlar::default();
+        assert_eq!(a.terminal_zemin_rengi, None);
+        assert_eq!(a.terminal_zemin_opakligi, 100);
+        assert_eq!(a.terminal_zemin_alfasi(), 255);
+
+        // Eski (bu alanlardan önceki) TOML dosyası geriye uyumlu okunmalı.
+        let eski: Ayarlar = toml::from_str(
+            "yazi_tipi = 'Cascadia Mono'\nyazi_boyutu = 14.0\nkaydirma_gecmisi = 2000\n",
+        )
+        .expect("eski TOML okunmalı");
+        assert_eq!(eski.terminal_zemin_rengi, None);
+        assert_eq!(eski.terminal_zemin_opakligi, 100);
+        assert_eq!(eski.yazi_boyutu, 14.0);
+
+        // Yalnız opaklık verilirse renk tema varsayılanında kalır; yalnız renk verilirse opaklık 100 olur.
+        let yalniz_opaklik: Ayarlar = toml::from_str("terminal_zemin_opakligi = 70").unwrap();
+        assert_eq!(yalniz_opaklik.terminal_zemin_rengi, None);
+        assert_eq!(yalniz_opaklik.terminal_zemin_opakligi, 70);
+        let yalniz_renk: Ayarlar = toml::from_str("terminal_zemin_rengi = [1, 2, 3]").unwrap();
+        assert_eq!(yalniz_renk.terminal_zemin_rengi, Some([1, 2, 3]));
+        assert_eq!(yalniz_renk.terminal_zemin_opakligi, 100);
+    }
+
+    #[test]
+    fn zemin_rengi_ve_opakligi_toml_gidip_gelir() {
+        let dir = std::env::temp_dir().join(format!("ucbirim-zemin-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let yol = dir.join("ucbirim.toml");
+
+        let a = Ayarlar {
+            terminal_zemin_rengi: Some([0x00, 0x00, 0x00]),
+            terminal_zemin_opakligi: 85,
+            ..Default::default()
+        };
+        a.kaydet_yola(&yol).unwrap();
+
+        let metin = std::fs::read_to_string(&yol).unwrap();
+        assert!(
+            metin.contains("terminal_zemin_rengi"),
+            "seri çıktı: {metin}"
+        );
+        assert!(
+            metin.contains("terminal_zemin_opakligi = 85"),
+            "seri çıktı: {metin}"
+        );
+
+        let yuklenen = Ayarlar::yukle_yoldan(&yol).unwrap();
+        assert_eq!(yuklenen, a);
+
+        // `None` alanı yazımda atlanır ve geri okununca yine `None` olur.
+        let varsayilan = Ayarlar::default();
+        varsayilan.kaydet_yola(&yol).unwrap();
+        assert_eq!(Ayarlar::yukle_yoldan(&yol).unwrap(), varsayilan);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zemin_opakligi_sinirlari_duzeltilir() {
+        // Alan yüklemede (aralık dışı tamsayı dosyayı reddettirmez).
+        let yuksek: Ayarlar = toml::from_str("terminal_zemin_opakligi = 300").unwrap();
+        assert_eq!(yuksek.terminal_zemin_opakligi, 100);
+        let negatif: Ayarlar = toml::from_str("terminal_zemin_opakligi = -7").unwrap();
+        assert_eq!(negatif.terminal_zemin_opakligi, 0);
+
+        // Bellekteki değer (ör. arayüzden gelen) `sinirlari_duzelt` ile sıkıştırılır.
+        let mut a = Ayarlar {
+            terminal_zemin_opakligi: 250,
+            ..Default::default()
+        };
+        a.sinirlari_duzelt();
+        assert_eq!(a.terminal_zemin_opakligi, 100);
+
+        // Alfa türetimi sınır dışı değerde de taşmaz.
+        let tasan = Ayarlar {
+            terminal_zemin_opakligi: 255,
+            ..Default::default()
+        };
+        assert_eq!(tasan.terminal_zemin_alfasi(), 255);
+        for (yuzde, alfa) in [(0u8, 0u8), (50, 128), (100, 255)] {
+            let ayar = Ayarlar {
+                terminal_zemin_opakligi: yuzde,
+                ..Default::default()
+            };
+            assert_eq!(ayar.terminal_zemin_alfasi(), alfa, "%{yuzde}");
+        }
     }
 
     #[test]

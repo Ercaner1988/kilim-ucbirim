@@ -3,13 +3,17 @@
 use egui::Color32;
 use kilim_pencere::TasarimPaleti;
 use kilim_tema::Kilim;
+use ucbirim_ayar::Ayarlar;
 use ucbirim_cekirdek::alacritty_terminal::term::color::Colors;
 use ucbirim_cekirdek::alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 
 /// Kilim uyumlu uçbirim renk şeması (açık: Semerkant kâğıdı, koyu: sıcak abanoz).
 #[derive(Clone, Copy, Debug)]
 pub struct UcbirimRenkleri {
+    /// Terminal zemini; kullanıcı alfa (opaklık) ayarı uygulanmış hâlidir. `NamedColor::Background` bunu çözer.
     pub arka_plan: Color32,
+    /// `arka_plan` ile aynı RGB, her zaman tam opak (ters video gibi zemini yazı rengi yapan yerler için).
+    pub arka_plan_opak: Color32,
     pub on_plan: Color32,
     pub imlec: Color32,
     pub secim_arka: Color32,
@@ -18,16 +22,30 @@ pub struct UcbirimRenkleri {
 }
 
 impl UcbirimRenkleri {
-    pub fn kilimden(palet: &TasarimPaleti) -> Self {
+    /// Zemin: `ayar.terminal_zemin_rengi` varsa o, yoksa tema varsayılanı. Alfa `ayar.terminal_zemin_alfasi()`.
+    /// ANSI 16 renk paleti ayardan etkilenmez.
+    pub fn kilimden(palet: &TasarimPaleti, ayar: &Ayarlar) -> Self {
         let k: Kilim = if palet.koyu_mu {
             kilim_tema::koyu()
         } else {
             kilim_tema::acik()
         };
-        let arka_plan = if palet.koyu_mu {
+        let tema_zemini = if palet.koyu_mu {
             Color32::from_rgb(0x1C, 0x18, 0x14)
         } else {
             k.yuzey
+        };
+        let arka_plan_opak = match ayar.terminal_zemin_rengi {
+            Some([r, g, b]) => Color32::from_rgb(r, g, b),
+            None => tema_zemini,
+        };
+        let alfa = ayar.terminal_zemin_alfasi();
+        let arka_plan = if alfa == u8::MAX {
+            arka_plan_opak
+        } else {
+            // `Color32` önceden çarpılmıştır; saydam renk bu kurucuyla doğru üretilir.
+            let [r, g, b, _] = arka_plan_opak.to_srgba_unmultiplied();
+            Color32::from_rgba_unmultiplied(r, g, b, alfa)
         };
         let on_plan = k.murekkep;
 
@@ -73,6 +91,7 @@ impl UcbirimRenkleri {
 
         Self {
             arka_plan,
+            arka_plan_opak,
             on_plan,
             imlec: palet.vurgu,
             secim_arka: palet.vurgu.gamma_multiply(0.35),
@@ -139,5 +158,60 @@ impl UcbirimRenkleri {
         }
         let gri = 8 + (idx - 232) * 10;
         Color32::from_rgb(gri, gri, gri)
+    }
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::UcbirimRenkleri;
+    use egui::Color32;
+    use kilim_pencere::TasarimPaleti;
+    use kilim_tema::{Aydinlik, TemaTercihi, Varyant};
+    use ucbirim_ayar::Ayarlar;
+
+    fn palet(koyu_mu: bool) -> TasarimPaleti {
+        let ctx = egui::Context::default();
+        let mut tercih = TemaTercihi::varsayilan(Varyant::CamGobegiAltin);
+        tercih.aydinlik = if koyu_mu {
+            Aydinlik::Koyu
+        } else {
+            Aydinlik::Acik
+        };
+        kilim_tema::giydir(&ctx, &tercih);
+        TasarimPaleti::baglamdan(&ctx)
+    }
+
+    fn kanallar(renk: Color32) -> [u8; 4] {
+        renk.to_srgba_unmultiplied()
+    }
+
+    #[test]
+    fn kilimden_terminal_zemini_yüzde_elli_opaklıkta_rgb_ve_alfa_aktarır() {
+        for koyu_mu in [false, true] {
+            let ayar = Ayarlar {
+                terminal_zemin_rengi: Some([12, 34, 56]),
+                terminal_zemin_opakligi: 50,
+                ..Default::default()
+            };
+            let renkler = UcbirimRenkleri::kilimden(&palet(koyu_mu), &ayar);
+
+            assert_eq!(kanallar(renkler.arka_plan_opak), [12, 34, 56, 255]);
+            assert_eq!(kanallar(renkler.arka_plan), [12, 34, 56, 128]);
+        }
+    }
+
+    #[test]
+    fn kilimden_yüzde_yüz_opaklıkta_arka_planları_eşitler() {
+        for koyu_mu in [false, true] {
+            let ayar = Ayarlar {
+                terminal_zemin_rengi: Some([12, 34, 56]),
+                terminal_zemin_opakligi: 100,
+                ..Default::default()
+            };
+            let renkler = UcbirimRenkleri::kilimden(&palet(koyu_mu), &ayar);
+
+            assert_eq!(kanallar(renkler.arka_plan_opak), [12, 34, 56, 255]);
+            assert_eq!(kanallar(renkler.arka_plan), [12, 34, 56, 255]);
+        }
     }
 }

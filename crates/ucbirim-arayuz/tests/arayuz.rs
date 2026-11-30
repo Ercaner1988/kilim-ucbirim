@@ -1,14 +1,17 @@
-use egui_kittest::{Harness, kittest::Queryable};
-use kilim_pencere::{KilimCerceve, PencereYapilandirma};
+use egui_kittest::{kittest::Queryable, Harness};
+use kilim_pencere::{KilimCerceve, PencereDugmeStili, PencereYapilandirma};
 use ucbirim_arayuz::{
+    pencereler::{yapistirma_onayi_ciz, YapistirmaKarari},
     UcbirimUygulamasi,
-    pencereler::{YapistirmaKarari, yapistirma_onayi_ciz},
 };
 use ucbirim_cekirdek::yapistirma_analiz_et;
 
 #[test]
 fn ucbirim_arayuzu_ve_sekme_cubugu_baslar() {
-    let ayar = PencereYapilandirma::default();
+    let ayar = PencereYapilandirma {
+        dugme_stili: PencereDugmeStili::Boncuk,
+        ..Default::default()
+    };
     let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
     let app = UcbirimUygulamasi::yeni(&cc);
     let mut font_hazir = false;
@@ -24,10 +27,11 @@ fn ucbirim_arayuzu_ve_sekme_cubugu_baslar() {
     );
     harness.run();
 
-    // Sağ üst pencere denetimleri erişilebilir olmalı
-    let _ = harness.get_by_label("Simge durumuna küçült");
-    let _ = harness.get_by_label("Büyüt");
-    let _ = harness.get_by_label("Kapat");
+    // Üretimdeki Boncuk pencere denetimleri ve sekme kapatma düğmesi erişilebilir olmalı
+    let _ = harness.get_by_label("Pencereyi taşı");
+    let _ = harness.get_by_label("Pencereyi büyüt");
+    let _ = harness.get_by_label("Pencereyi gizle");
+    let _ = harness.get_by_label("Sekmeyi kapat");
 }
 
 #[test]

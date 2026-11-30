@@ -15,7 +15,7 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "clipboard"] }
 egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 egui_kittest = { version = "0.37.0", features = ["wgpu"] }
 # Public kaynak; yerel geliştirmede bu deponun `.cargo/config.toml` dosyası (gitignore'da) bunu `../kilim-tema` yoluna yamalar.

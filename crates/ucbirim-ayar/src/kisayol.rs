@@ -1,6 +1,6 @@
-//! CLI buyruklarıyla (`Ctrl+C`, `Ctrl+D`, `Ctrl+W`, `Ctrl+R`, `Ctrl+L`, `Ctrl+T`, `Ctrl+Z`,
-//! `Ctrl+A`, `Ctrl+E`, `Ctrl+K`, `Ctrl+U`, `Ctrl+P`) çakışmayan, TOML ile özelleştirilebilir
-//! tuş kısayolu çözümleyicisi.
+//! Alacritty'nin Windows/Linux varsayılan kısayollarını temel alan, CLI buyruklarıyla
+//! (`Ctrl+C`, `Ctrl+D`, `Ctrl+W`, `Ctrl+R`, `Ctrl+L`, `Ctrl+T`, `Ctrl+Z`, `Ctrl+A`, `Ctrl+E`,
+//! `Ctrl+K`, `Ctrl+U`, `Ctrl+P`) çakışmayan, TOML ile özelleştirilebilir kısayol çözümleyicisi.
 
 use egui::{Key, Modifiers};
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ pub enum Eylem {
     BuyrukPaleti,
     Ayarlar,
     GecmisteAra,
+    GecmisteGeriAra,
     DizinSecerekYeniSekme,
     YatayBol,
     DikeyBol,
@@ -81,7 +82,9 @@ fn tus_coz(s: &str) -> Option<Key> {
         "," | "comma" => Key::Comma,
         "." | "period" => Key::Period,
         "-" | "minus" => Key::Minus,
-        "+" | "=" | "plus" | "equals" => Key::Plus,
+        "+" | "plus" => Key::Plus,
+        "=" | "equal" | "equals" => Key::Equals,
+        "insert" => Key::Insert,
         "0" => Key::Num0,
         "1" => Key::Num1,
         "2" => Key::Num2,
@@ -135,11 +138,14 @@ pub struct KisayolAyarlari {
     pub buyruk_paleti: String,
     pub ayarlar: String,
     pub gecmiste_ara: String,
+    pub gecmiste_geri_ara: String,
     pub dizin_secerek_yeni_sekme: String,
+    pub secimden_yapistir: String,
     pub yatay_bol: String,
     pub dikey_bol: String,
     pub akilli_bol: String,
     pub yazi_buyut: String,
+    pub yazi_buyut_es: String,
     pub yazi_kucult: String,
     pub yazi_sifirla: String,
     pub ozel: BTreeMap<String, String>,
@@ -157,11 +163,14 @@ impl Default for KisayolAyarlari {
             buyruk_paleti: "Ctrl+Shift+P".into(),
             ayarlar: "Ctrl+,".into(),
             gecmiste_ara: "Ctrl+Shift+F".into(),
+            gecmiste_geri_ara: "Ctrl+Shift+B".into(),
             dizin_secerek_yeni_sekme: "Ctrl+Shift+O".into(),
+            secimden_yapistir: "Shift+Insert".into(),
             yatay_bol: "Alt+Shift+-".into(),
             dikey_bol: "Alt+Shift++".into(),
             akilli_bol: "Alt+Shift+D".into(),
             yazi_buyut: "Ctrl++".into(),
+            yazi_buyut_es: "Ctrl+=".into(),
             yazi_kucult: "Ctrl+-".into(),
             yazi_sifirla: "Ctrl+0".into(),
             ozel: BTreeMap::new(),
@@ -186,14 +195,17 @@ impl KisayolAyarlari {
         ekle(Eylem::SekmeVeyaBolmeKapat, &self.sekme_kapat);
         ekle(Eylem::Kopyala, &self.kopyala);
         ekle(Eylem::Yapistir, &self.yapistir);
+        ekle(Eylem::Yapistir, &self.secimden_yapistir);
         ekle(Eylem::BuyrukPaleti, &self.buyruk_paleti);
         ekle(Eylem::Ayarlar, &self.ayarlar);
         ekle(Eylem::GecmisteAra, &self.gecmiste_ara);
+        ekle(Eylem::GecmisteGeriAra, &self.gecmiste_geri_ara);
         ekle(Eylem::DizinSecerekYeniSekme, &self.dizin_secerek_yeni_sekme);
         ekle(Eylem::YatayBol, &self.yatay_bol);
         ekle(Eylem::DikeyBol, &self.dikey_bol);
         ekle(Eylem::AkilliBol, &self.akilli_bol);
         ekle(Eylem::YaziBuyut, &self.yazi_buyut);
+        ekle(Eylem::YaziBuyut, &self.yazi_buyut_es);
         ekle(Eylem::YaziKucult, &self.yazi_kucult);
         ekle(Eylem::YaziSifirla, &self.yazi_sifirla);
 
@@ -257,5 +269,28 @@ mod sinama {
         assert!(p.mods.alt && p.mods.shift && p.tus == Key::Plus);
         let c = TusBirlesimi::coz("Ctrl+,").unwrap();
         assert!(c.mods.ctrl && !c.mods.shift && c.tus == Key::Comma);
+    }
+
+    #[test]
+    fn alacritty_kisayollari_varsayilan_clock() {
+        let k = KisayolAyarlari::default();
+        let es = k.eslesmeler();
+        let v = TusBirlesimi::coz("Ctrl+Shift+V").unwrap();
+        assert!(es.iter().any(|(e, b)| *e == Eylem::Yapistir && *b == v));
+        let c = TusBirlesimi::coz("Ctrl+Shift+C").unwrap();
+        assert!(es.iter().any(|(e, b)| *e == Eylem::Kopyala && *b == c));
+        let b = TusBirlesimi::coz("Ctrl+Shift+B").unwrap();
+        assert!(
+            es.iter()
+                .any(|(e, x)| *e == Eylem::GecmisteGeriAra && *x == b)
+        );
+        let ins = TusBirlesimi::coz("Shift+Insert").unwrap();
+        assert!(es.iter().any(|(e, x)| *e == Eylem::Yapistir && *x == ins));
+        let esittir = TusBirlesimi::coz("Ctrl+=").unwrap();
+        assert!(esittir.tus == Key::Equals);
+        assert!(
+            es.iter()
+                .any(|(e, x)| *e == Eylem::YaziBuyut && *x == esittir)
+        );
     }
 }
