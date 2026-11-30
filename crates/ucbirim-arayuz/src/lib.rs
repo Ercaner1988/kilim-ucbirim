@@ -599,6 +599,8 @@ impl UcbirimUygulamasi {
             .rol(Rol::Acilir)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    // Arama kimliği: nazar boncuğu ("göz") — temalarda tutarlı.
+                    let _ = kilim_tema::boncuk_dugme(ui, kilim_tema::Boncuk::Nazar, "", 18.0);
                     let r = ui.add(
                         TextEdit::singleline(&mut self.arama_sorgu)
                             .hint_text("Uçbirimde ara…")

@@ -1,8 +1,8 @@
-use egui_kittest::{kittest::Queryable, Harness};
+use egui_kittest::{Harness, kittest::Queryable};
 use kilim_pencere::{KilimCerceve, PencereDugmeStili, PencereYapilandirma};
 use ucbirim_arayuz::{
-    pencereler::{yapistirma_onayi_ciz, YapistirmaKarari},
     UcbirimUygulamasi,
+    pencereler::{YapistirmaKarari, yapistirma_onayi_ciz},
 };
 use ucbirim_cekirdek::yapistirma_analiz_et;
 
@@ -62,4 +62,44 @@ fn cok_satirli_yapistirma_onay_kutusu_uc_secenek_sunar() {
         harness.state(),
         Some(YapistirmaKarari::TekSatir(s)) if s == "echo ilk echo ikinci"
     ));
+}
+
+/// Ayarlar penceresi açıldığında içerik görünmeli. Kapatma boncuğu satırı eskiden
+/// pencerenin tüm yüksekliğini alıp içeriği sıfır yükseklikte bırakıyordu.
+#[test]
+fn ayarlar_penceresi_icerik_gosterir() {
+    let mut acik = true;
+    let mut ayar = ucbirim_ayar::Ayarlar::default();
+    let mut tercih = kilim_tema::TemaTercihi::varsayilan(kilim_tema::Varyant::CamGobegiAltin);
+    let profiller: Vec<ucbirim_cekirdek::KabukProfili> = Vec::new();
+    let mut durum: Option<String> = None;
+    let mut font_hazir = false;
+
+    let mut harness = Harness::builder()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            move |ui, _s: &mut ()| {
+                let ctx = ui.ctx().clone();
+                if !font_hazir {
+                    kilim_pencere::inter_yazilarini_kur(&ctx);
+                    font_hazir = true;
+                }
+                let p = kilim_pencere::TasarimPaleti::baglamdan(&ctx);
+                let _ = ucbirim_arayuz::pencereler::ayarlar_penceresi_ciz(
+                    &ctx,
+                    &mut acik,
+                    &mut ayar,
+                    &mut tercih,
+                    &profiller,
+                    &p,
+                    &mut durum,
+                );
+            },
+            (),
+        );
+    harness.run();
+
+    let _ = harness.get_by_label("Kilim Görünümü");
+    let _ = harness.get_by_label("Zemin rengi:");
+    let _ = harness.get_by_label("Yerel komut köprüsünü aç (127.0.0.1)");
 }

@@ -32,10 +32,30 @@ pub fn kapatma_boncugu(ui: &mut egui::Ui, id: &'static str, etiket: &'static str
     .inner
 }
 
-fn kapatma_boncugu_satiri(ui: &mut egui::Ui, id: &'static str, etiket: &'static str) -> bool {
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        kapatma_boncugu(ui, id, etiket).clicked()
-    })
+/// Modal başlık satırı: solda **kimlik boncuğu**, sağda kırmızı akik kapatma boncuğu.
+///
+/// Boncuk dili (temalarda tutarlı): kapatma → akik, yeni → firuze, menü → kehribar,
+/// ayarlar → telkari, buyruk paleti → lapis, hakkında → sırma, arama → nazar.
+fn pencere_basligi(
+    ui: &mut egui::Ui,
+    kimlik: kilim_tema::Boncuk,
+    id: &'static str,
+    etiket: &'static str,
+) -> bool {
+    // Satır yüksekliği AÇIKÇA sınırlanır: sınırsız bir düzen pencerenin tüm
+    // yüksekliğini alır, boncuk dikeyde ortalanır ve altındaki `ScrollArea` sıfır
+    // yükseklikle kalıp içerik görünmez olur.
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), 22.0),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            let _ = kilim_tema::boncuk_dugme(ui, kimlik, "", 20.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                kapatma_boncugu(ui, id, etiket).clicked()
+            })
+            .inner
+        },
+    )
     .inner
 }
 
@@ -147,7 +167,12 @@ pub fn buyruk_paleti_ciz(
         .default_width(460.0)
         .rol(Rol::Pencere)
         .show(ctx, |ui| {
-            if kapatma_boncugu_satiri(ui, "buyruk-palet-kapat", "Buyruk paletini kapat") {
+            if pencere_basligi(
+                ui,
+                kilim_tema::Boncuk::Lapis,
+                "buyruk-palet-kapat",
+                "Buyruk paletini kapat",
+            ) {
                 secim = Some(PaletSecimi::Kapat);
                 return;
             }
@@ -247,7 +272,12 @@ pub fn ayarlar_penceresi_ciz(
         .default_size(vec2(520.0, 520.0))
         .rol(Rol::Pencere)
         .show(ctx, |ui| {
-            if kapatma_boncugu_satiri(ui, "ayarlar-kapat", "Ayarları kapat") {
+            if pencere_basligi(
+                ui,
+                kilim_tema::Boncuk::Telkari,
+                "ayarlar-kapat",
+                "Ayarları kapat",
+            ) {
                 *acik = false;
                 return;
             }
@@ -510,7 +540,12 @@ pub fn hakkinda_penceresi_ciz(
         .default_width(400.0)
         .rol(Rol::Pencere)
         .show(ctx, |ui| {
-            if kapatma_boncugu_satiri(ui, "hakkinda-kapat", "Hakkında penceresini kapat") {
+            if pencere_basligi(
+                ui,
+                kilim_tema::Boncuk::Sirma,
+                "hakkinda-kapat",
+                "Hakkında penceresini kapat",
+            ) {
                 *acik = false;
                 return;
             }
@@ -570,4 +605,29 @@ pub fn yeniden_adlandir_penceresi_ciz(
             });
         });
     sonuc
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::pencere_basligi;
+
+    /// Kapatma boncuğu satırı pencerenin tüm yüksekliğini almamalı: alırsa boncuk
+    /// dikeyde ortalanır ve altındaki içerik (ayarların `ScrollArea`'sı) sıfır
+    /// yükseklikle görünmez olur.
+    #[test]
+    fn kapatma_satiri_yuksekligi_sinirlidir() {
+        let ctx = egui::Context::default();
+        let mut satir = 0.0_f32;
+        let mut kalan = 0.0_f32;
+        let mut cikti = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let ust = ui.cursor().top();
+            let _ = pencere_basligi(ui, kilim_tema::Boncuk::Tesbih, "sinama-kapat", "Kapat");
+            satir = ui.cursor().top() - ust;
+            kalan = ui.available_height();
+        });
+        // Başsız bağlamda doku güncellemelerini uygulayacak bir çizici yok.
+        cikti.textures_delta.clear();
+        assert!(satir <= 30.0, "kapatma satırı çok yüksek: {satir} px");
+        assert!(kalan > 100.0, "içeriğe yer kalmadı: {kalan} px");
+    }
 }

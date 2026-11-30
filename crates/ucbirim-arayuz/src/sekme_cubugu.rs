@@ -1,12 +1,11 @@
 //! Üst sekme çubuğu (1. görsel düzeni + Kilim dokusu) ve `⌄` açılır kabuk/yönetim dizelgesi (2. görsel).
 
 use egui::{
-    Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Layout, Margin,
-    PopupCloseBehavior, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
-    pos2, vec2,
+    Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Layout, Margin, Rect, Role,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use kilim_pencere::{Agirlik, PencereDenetimi, TasarimPaleti, piksele_yuvarla, yazi_tipi};
-use kilim_tema::{PencereDugmesi, pencere_dugmesi};
+use kilim_tema::{Boncuk, PencereDugmesi, boncuk_dugme, pencere_dugmesi};
 use ucbirim_ayar::SekmeKenarlikRengi;
 use ucbirim_cekirdek::{KabukProfili, KabukTuru};
 use ucbirim_tuval::BolmeDugumu;
@@ -195,8 +194,12 @@ pub fn sekme_cubugunu_ciz(
             Stroke::new(1.0, palet.cizgi),
         );
 
-        // `+` yeni sekme düğmesi
-        let arti_r = baslik_ikon_dugmesi(ui, "+", "Yeni sekme (Ctrl+Shift+T)", palet);
+        // `+` yeni sekme boncuğu (firuze: yeni/olumlu eylem).
+        let arti_r = boncuk_dugme(ui, Boncuk::Firuze, "+", 24.0);
+        arti_r.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Yeni sekme"));
+        let arti_r = arti_r
+            .on_hover_text("Yeni sekme (Ctrl+Shift+T)")
+            .on_hover_cursor(CursorIcon::PointingHand);
         denetim.etkilesimli_ekle(arti_r.rect);
         if arti_r.clicked() {
             eylem = Some(SekmeEylemi::YeniSekme);
@@ -299,94 +302,63 @@ fn sekme_kenarlik_rengi(secim: SekmeKenarlikRengi, palet: &TasarimPaleti) -> Col
     }
 }
 
-fn baslik_ikon_dugmesi(
-    ui: &mut Ui,
-    simge: &str,
-    ipucu: &str,
-    palet: &TasarimPaleti,
-) -> egui::Response {
-    let (rect, cevap) = ui.allocate_exact_size(vec2(28.0, 26.0), Sense::click());
-    if ui.is_rect_visible(rect) {
-        let p = ui.painter();
-        if cevap.hovered() {
-            p.rect_filled(rect, CornerRadius::same(4), palet.uzerinde_yikama);
-        }
-        p.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            simge,
-            FontId::proportional(13.5),
-            palet.murekkep,
-        );
-    }
-    cevap
-        .on_hover_text(ipucu)
-        .on_hover_cursor(CursorIcon::PointingHand)
-}
-
 fn kabuk_acilir_menusu(
     ui: &mut Ui,
     profiller: &[KabukProfili],
     palet: &TasarimPaleti,
     eylem: &mut Option<SekmeEylemi>,
 ) -> egui::Response {
-    let dugme = egui::Button::new(RichText::new("⌄").size(13.0).color(palet.murekkep))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(4))
-        .min_size(vec2(26.0, 26.0));
+    // `⌄` dizelge boncuğu (kehribar: açılır menü/ikincil eylem).
+    let dugme = boncuk_dugme(ui, Boncuk::Kehribar, "⌄", 24.0);
+    dugme.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Kabuk dizelgesi"));
 
-    let ayar =
-        egui::containers::menu::MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClick);
+    egui::Popup::menu(&dugme).show(|ui| {
+        Frame::NONE
+            .fill(palet.yuzey)
+            .inner_margin(Margin::same(4))
+            .show(ui, |ui| {
+                ui.set_min_width(270.0);
+                for (idx, profil) in profiller.iter().enumerate() {
+                    let kisayol = if idx < 9 {
+                        format!("Ctrl+Shift+{}", idx + 1)
+                    } else {
+                        String::new()
+                    };
+                    let yanit = menu_satiri(
+                        ui,
+                        MenuIkon::Metin(profil.tur.rozet(), kabuk_rozet_rengi(profil.tur, palet)),
+                        &profil.ad,
+                        &kisayol,
+                        profil.varsayilan_mi,
+                        palet,
+                    );
+                    menu_sec(ui, yanit, eylem, SekmeEylemi::KabukAc(profil.clone()));
+                }
 
-    let yanit = egui::containers::menu::MenuButton::from_button(dugme)
-        .config(ayar)
-        .ui(ui, |ui| {
-            Frame::NONE
-                .fill(palet.yuzey)
-                .inner_margin(Margin::same(4))
-                .show(ui, |ui| {
-                    ui.set_min_width(270.0);
-                    for (idx, profil) in profiller.iter().enumerate() {
-                        let kisayol = if idx < 9 {
-                            format!("Ctrl+Shift+{}", idx + 1)
-                        } else {
-                            String::new()
-                        };
-                        let yanit = menu_satiri(
-                            ui,
-                            profil.tur.rozet(),
-                            kabuk_rozet_rengi(profil.tur, palet),
-                            &profil.ad,
-                            &kisayol,
-                            profil.varsayilan_mi,
-                            palet,
-                        );
-                        menu_sec(ui, yanit, eylem, SekmeEylemi::KabukAc(profil.clone()));
-                    }
+                ui.separator();
 
-                    ui.separator();
+                // Yönetim girdileri Kilim boncuğu taşır: ayarlar (telkari), buyruk
+                // paleti (lapis), hakkında (sırma). Kapatma her yerde akik kalır.
+                for (boncuk, baslik, kisayol, secim) in [
+                    (Boncuk::Telkari, "Ayarlar", "Ctrl+,", SekmeEylemi::AyarlarAc),
+                    (
+                        Boncuk::Lapis,
+                        "Buyruk Paleti",
+                        "Ctrl+Shift+P",
+                        SekmeEylemi::BuyrukPaletiAc,
+                    ),
+                    (Boncuk::Sirma, "Hakkında", "", SekmeEylemi::HakkindaAc),
+                ] {
+                    let yanit =
+                        menu_satiri(ui, MenuIkon::Boncuk(boncuk), baslik, kisayol, false, palet);
+                    menu_sec(ui, yanit, eylem, secim);
+                }
+            });
+    });
 
-                    for (ikon, baslik, kisayol, secim) in [
-                        ("⚙", "Ayarlar", "Ctrl+,", SekmeEylemi::AyarlarAc),
-                        (
-                            "⚡",
-                            "Buyruk Paleti",
-                            "Ctrl+Shift+P",
-                            SekmeEylemi::BuyrukPaletiAc,
-                        ),
-                        ("?", "Hakkında", "", SekmeEylemi::HakkindaAc),
-                    ] {
-                        let yanit =
-                            menu_satiri(ui, ikon, palet.soluk, baslik, kisayol, false, palet);
-                        menu_sec(ui, yanit, eylem, secim);
-                    }
-                });
-        });
-
-    yanit
-        .0
+    dugme
         .on_hover_text("Kabuk seç veya yönetim dizelgesini aç")
+        .on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// Menü satırı seçildiğinde eylemi kaydeder ve açılır menüyü kapatır.
@@ -397,10 +369,16 @@ fn menu_sec(ui: &Ui, yanit: egui::Response, eylem: &mut Option<SekmeEylemi>, sec
     }
 }
 
+/// Menü satırı ikonu: ya metin rozeti (kabuk türleri) ya da Kilim boncuğu
+/// (yönetim girdileri). Boncuk anlam taşır: benzer işlev benzer boncuk alır.
+enum MenuIkon<'a> {
+    Metin(&'a str, Color32),
+    Boncuk(Boncuk),
+}
+
 fn menu_satiri(
     ui: &mut Ui,
-    ikon: &str,
-    ikon_renk: Color32,
+    ikon: MenuIkon<'_>,
     baslik: &str,
     kisayol: &str,
     kalin: bool,
@@ -413,13 +391,33 @@ fn menu_satiri(
         if cevap.hovered() {
             p.rect_filled(rect, CornerRadius::same(4), palet.uzerinde_yikama);
         }
-        p.text(
-            pos2(rect.left() + 14.0, rect.center().y),
-            Align2::CENTER_CENTER,
-            ikon,
-            FontId::monospace(10.5),
-            ikon_renk,
-        );
+        match ikon {
+            MenuIkon::Metin(metin, renk) => {
+                p.text(
+                    pos2(rect.left() + 14.0, rect.center().y),
+                    Align2::CENTER_CENTER,
+                    metin,
+                    FontId::monospace(10.5),
+                    renk,
+                );
+            }
+            MenuIkon::Boncuk(boncuk) => {
+                // Doku doğrudan boyanır: `ui.put`/`boncuk_dugme` kullanılsaydı ayrı bir
+                // widget açılır ve satırın tıklamasını yutardı.
+                let cap = 18.0;
+                let ikon_rect = Rect::from_center_size(
+                    pos2(rect.left() + 16.0, rect.center().y),
+                    vec2(cap, cap),
+                );
+                let doku = kilim_tema::dokular(ui.ctx()).boncuk(boncuk).id();
+                p.image(
+                    doku,
+                    ikon_rect,
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+        }
         let agirlik = if kalin {
             Agirlik::YariKalin
         } else {
