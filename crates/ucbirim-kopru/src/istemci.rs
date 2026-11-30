@@ -1,7 +1,7 @@
 //! CLI istemcisi: `kopru.json`ı okur, geri döngüye bağlanır ve el sıkışır.
 
 use crate::jeton::KopruDosyasi;
-use crate::protokol::{satir_oku, satir_yaz, Istek, Yanit};
+use crate::protokol::{Istek, Yanit, satir_oku, satir_yaz};
 use std::io::{BufReader, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -38,8 +38,12 @@ impl Istemci {
             .next()
             .ok_or_else(|| IstemciHatasi::KopruKapali(format!("port {}", dosya.port)))?;
 
-        let akis = TcpStream::connect_timeout(&adres, Duration::from_secs(5))
-            .map_err(|e| IstemciHatasi::KopruKapali(e.to_string()))?;
+        let akis = TcpStream::connect_timeout(&adres, Duration::from_secs(5)).map_err(|e| {
+            IstemciHatasi::KopruKapali(format!(
+                "port {} açık değil ({e}); bir önceki oturum çökmüşse kopru.json bayat olabilir",
+                dosya.port
+            ))
+        })?;
         akis.set_nodelay(true).ok();
         akis.set_read_timeout(Some(Duration::from_secs(180))).ok();
 
