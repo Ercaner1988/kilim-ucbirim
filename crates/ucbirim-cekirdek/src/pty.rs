@@ -26,6 +26,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::Instant;
 use thiserror::Error;
+use ucbirim_kopru::CiktiTamponu;
 
 const OKUMA_TAMPONU: usize = 0x10_000; // 64 KiB
 const EN_COK_KILITLI_OKUMA: usize = u16::MAX as usize;
@@ -46,6 +47,9 @@ enum PtyBuyrugu {
 
 type PtyGonderici = Arc<Mutex<Option<(Sender<PtyBuyrugu>, Arc<Poller>)>>>;
 
+/// Köprü için tutulan son çıktının en çok bayt sayısı.
+const KOPRU_CIKTI_BAYT: usize = ucbirim_kopru::Sinirlar::EN_COK_BAYT;
+
 #[derive(Clone)]
 pub struct UcbirimVekili {
     ctx: Context,
@@ -57,6 +61,8 @@ pub struct UcbirimVekili {
     tx: PtyGonderici,
     pano_yaz: Arc<Mutex<Option<String>>>,
     zil_ani: Arc<Mutex<Option<Instant>>>,
+    /// Ham PTY çıktısının sınırlı son kopyası (yerel köprü okur).
+    cikti: Arc<Mutex<CiktiTamponu>>,
 }
 
 impl UcbirimVekili {
@@ -71,6 +77,7 @@ impl UcbirimVekili {
             tx: Arc::new(Mutex::new(None)),
             pano_yaz: Arc::new(Mutex::new(None)),
             zil_ani: Arc::new(Mutex::new(None)),
+            cikti: Arc::new(Mutex::new(CiktiTamponu::yeni(KOPRU_CIKTI_BAYT))),
         }
     }
 
@@ -142,6 +149,28 @@ impl Dimensions for IzgaraBoyutu {
 
     fn columns(&self) -> usize {
         self.sutun
+    }
+}
+
+/// Bir oturuma arayüz iş parçacığı dışından yazmak için klonlanabilir tutamaç.
+///
+/// `BolmeOturumu` arayüzde yaşar; köprü ise kendi iş parçacığında çalışır. Bu tutamaç
+/// yalnız PTY yazma kanalını ve poller'ı taşır, bu yüzden `Send + Sync`dir.
+#[derive(Clone)]
+pub struct OturumYazici {
+    tx: Sender<PtyBuyrugu>,
+    poller: Arc<Poller>,
+}
+
+impl OturumYazici {
+    /// PTY'ye ham bayt yazar ve poller'ı uyandırır.
+    pub fn yaz(&self, baytlar: impl Into<Cow<'static, [u8]>>) {
+        let b = baytlar.into();
+        if b.is_empty() {
+            return;
+        }
+        let _ = self.tx.send(PtyBuyrugu::Girdi(b));
+        let _ = self.poller.notify();
     }
 }
 
@@ -276,6 +305,19 @@ impl BolmeOturumu {
         }
         let _ = self.tx.send(PtyBuyrugu::Girdi(b));
         let _ = self.poller.notify();
+    }
+
+    /// Arayüz dışından (köprü iş parçacığı) yazmak için klonlanabilir tutamaç.
+    pub fn yazici(&self) -> OturumYazici {
+        OturumYazici {
+            tx: self.tx.clone(),
+            poller: self.poller.clone(),
+        }
+    }
+
+    /// Ham çıktının sınırlı son kopyası (yerel köprü okur).
+    pub fn cikti_tamponu(&self) -> Arc<Mutex<CiktiTamponu>> {
+        self.vekil.cikti.clone()
     }
 
     /// Hem Alacritty `Term`'i hem ConPTY penceresini aynı boyuta getirir.
@@ -524,6 +566,8 @@ fn pty_oku(
         };
 
         let gelen = &tampon[..islenmemis];
+        // Köprü için ham çıktının son kopyasını tut (`Term` kilidi altında, kısa).
+        vekil.cikti.lock().ekle(gelen);
         let dizinler = osc.besle(gelen);
         if let Some(son_dizin) = dizinler.into_iter().rev().find(|p| p.is_dir()) {
             *vekil.dizin.lock() = son_dizin;

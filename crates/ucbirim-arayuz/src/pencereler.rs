@@ -298,8 +298,8 @@ pub fn ayarlar_penceresi_ciz(
                     });
                 });
 
-            kart(ui, palet, |ui| {
-                kart_basligi(ui, "Yazı Tipi ve Görünüm", palet);
+                kart(ui, palet, |ui| {
+                    kart_basligi(ui, "Yazı Tipi ve Görünüm", palet);
                     ui.horizontal(|ui| {
                         ui.label("Yazı tipi:");
                         degisti |= ui.text_edit_singleline(&mut ayar.yazi_tipi).changed();
@@ -449,6 +449,24 @@ pub fn ayarlar_penceresi_ciz(
                         "Çok satırlı yapıştırmada onay sor",
                     )
                     .changed();
+                });
+
+                kart(ui, palet, |ui| {
+                    kart_basligi(ui, "Komut Köprüsü", palet);
+                    degisti |= kilim_tema::kutu(
+                        ui,
+                        &mut ayar.kopru_etkin,
+                        "Yerel komut köprüsünü aç (127.0.0.1)",
+                    )
+                    .changed();
+                    ui.label(zengin_metin(
+                        "Açıkken `kilim-kopru` istemcisi açık bölmelerde buyruk çalıştırıp \
+                         çıktıyı okuyabilir. Köprü yalnız geri döngüde dinler ve her bağlantıda \
+                         jeton ister; kapalıyken hiçbir bağlantı kabul edilmez.",
+                        11.5,
+                        Agirlik::Normal,
+                        palet.soluk,
+                    ));
                 });
 
                 ui.horizontal(|ui| {

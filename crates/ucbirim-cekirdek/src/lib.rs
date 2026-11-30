@@ -9,4 +9,6 @@ pub mod pty;
 pub use alacritty_terminal;
 pub use kabuk::{KabukProfili, KabukTuru, kurulu_kabuklari_algila};
 pub use pano::{YapistirmaAnalizi, yapistirma_analiz_et, yolu_alintila};
-pub use pty::{BolmeOturumu, UcbirimHatasi, gorunum_noktasi, nokta_sinirla, pencere_boyutu};
+pub use pty::{
+    BolmeOturumu, OturumYazici, UcbirimHatasi, gorunum_noktasi, nokta_sinirla, pencere_boyutu,
+};

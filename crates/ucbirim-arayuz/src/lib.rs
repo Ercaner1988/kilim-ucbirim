@@ -1,5 +1,6 @@
 //! `ucbirim-arayuz`: Sekmeli, bölünmüş ve Kilim temalı uçbirim uygulaması.
 
+pub mod kopru;
 pub mod pencereler;
 pub mod sekme_cubugu;
 
@@ -8,6 +9,7 @@ use kilim_pencere::{
     KapatmaKarari, KilimUygulama, PencereDenetimi, TasarimPaleti, bagdastirici_ozeti,
 };
 use kilim_tema::{Rol, RolVer, TemaTercihi, Varyant};
+use kopru::{KopruDurumu, taniticilari_topla};
 use pencereler::{
     PaletSecimi, YapistirmaKarari, ayarlar_penceresi_ciz, buyruk_paleti_ciz,
     hakkinda_penceresi_ciz, kapatma_boncugu, yapistirma_onayi_ciz, yeniden_adlandir_penceresi_ciz,
@@ -52,6 +54,9 @@ pub struct UcbirimUygulamasi {
     yeniden_adlandir_idx: Option<usize>,
     yeniden_adlandir_tampon: String,
     onceki_modal_acik: bool,
+    /// Yerel komut köprüsü; yalnız ayarlardan açıkken vardır.
+    kopru: Option<KopruDurumu>,
+    kopru_son_tazeleme: Option<std::time::Instant>,
 }
 
 impl UcbirimUygulamasi {
@@ -90,6 +95,8 @@ impl UcbirimUygulamasi {
             yeniden_adlandir_idx: None,
             yeniden_adlandir_tampon: String::new(),
             onceki_modal_acik: false,
+            kopru: None,
+            kopru_son_tazeleme: None,
         };
 
         let bas_dizin = app.ayar.etkin_baslangic_dizini();
@@ -638,6 +645,43 @@ impl UcbirimUygulamasi {
             self.arama_eslesmeleri.clear();
         }
     }
+
+    /// Ayarlardaki köprü tercihini çalışan durumla eşitler ve bölme kaydını tazeler.
+    ///
+    /// Kayıt en çok 250 ms'de bir yenilenir: her karede bölme başlıklarını ve
+    /// çalışma dizinlerini yeniden toplamak gereksiz ayırma olurdu, köprü tarafı
+    /// için 250 ms gecikme ise önemsizdir.
+    fn kopru_durumunu_esitle(&mut self) {
+        if self.ayar.kopru_etkin && self.kopru.is_none() {
+            match KopruDurumu::baslat() {
+                Ok(k) => {
+                    self.ayar_durum_mesaji =
+                        Some(format!("Komut köprüsü açık: 127.0.0.1:{}", k.port()));
+                    self.kopru = Some(k);
+                    self.kopru_son_tazeleme = None;
+                }
+                Err(e) => {
+                    // Açılamıyorsa her karede yeniden denemeyelim.
+                    self.ayar.kopru_etkin = false;
+                    self.ayar_durum_mesaji = Some(format!("Komut köprüsü açılamadı: {e}"));
+                    let _ = self.ayar.kaydet();
+                }
+            }
+        } else if !self.ayar.kopru_etkin && self.kopru.is_some() {
+            self.kopru = None;
+            self.kopru_son_tazeleme = None;
+        }
+
+        let Some(kopru) = &self.kopru else { return };
+        let simdi = std::time::Instant::now();
+        let tazele = self
+            .kopru_son_tazeleme
+            .is_none_or(|t| simdi.duration_since(t).as_millis() >= 250);
+        if tazele {
+            kopru.kayit().yenile(taniticilari_topla(&self.sekmeler));
+            self.kopru_son_tazeleme = Some(simdi);
+        }
+    }
 }
 
 impl KilimUygulama for UcbirimUygulamasi {
@@ -669,6 +713,7 @@ impl KilimUygulama for UcbirimUygulamasi {
     fn govde(&mut self, ui: &mut Ui, _denetim: &mut PencereDenetimi) {
         let ctx = ui.ctx().clone();
         self.cikan_sekmeleri_temizle(&ctx);
+        self.kopru_durumunu_esitle();
         self.klavye_ve_pano_isle(&ctx);
 
         let palet = TasarimPaleti::baglamdan(&ctx);

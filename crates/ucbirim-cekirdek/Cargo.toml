@@ -13,3 +13,4 @@ polling = "3.8"
 thiserror.workspace = true
 toml.workspace = true
 ucbirim-ayar = { path = "../ucbirim-ayar" }
+ucbirim-kopru = { path = "../ucbirim-kopru" }

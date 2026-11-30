@@ -1474,6 +1474,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kilim-kopru-cli"
+version = "0.1.0"
+dependencies = [
+ "ucbirim-kopru",
+]
+
+[[package]]
 name = "kilim-palet"
 version = "0.1.0"
 dependencies = [
@@ -3088,9 +3095,11 @@ dependencies = [
  "egui_kittest",
  "kilim-pencere",
  "kilim-tema",
+ "parking_lot",
  "rfd",
  "ucbirim-ayar",
  "ucbirim-cekirdek",
+ "ucbirim-kopru",
  "ucbirim-tuval",
 ]
 
@@ -3115,6 +3124,16 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 0.8.23",
  "ucbirim-ayar",
+ "ucbirim-kopru",
+]
+
+[[package]]
+name = "ucbirim-kopru"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

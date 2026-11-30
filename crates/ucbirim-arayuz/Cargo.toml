@@ -9,9 +9,11 @@ description = "Sekmeli ve bölünmüş Kilim uçbirim arayüzü: sekme çubuğu,
 egui.workspace = true
 kilim-pencere = { path = "../kilim-pencere" }
 kilim-tema.workspace = true
+parking_lot = "0.12"
 rfd.workspace = true
 ucbirim-ayar = { path = "../ucbirim-ayar" }
 ucbirim-cekirdek = { path = "../ucbirim-cekirdek" }
+ucbirim-kopru = { path = "../ucbirim-kopru" }
 ucbirim-tuval = { path = "../ucbirim-tuval" }
 
 [dev-dependencies]

@@ -54,7 +54,6 @@ pub enum SekmeKenarlikRengi {
     Akik,
 }
 
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ayarlar {
@@ -78,6 +77,9 @@ pub struct Ayarlar {
     /// Terminal zemin opaklığı, yüzde olarak `0..=100` (100 = tam opak, 0 = tam saydam).
     #[serde(deserialize_with = "zemin_opakligi_oku")]
     pub terminal_zemin_opakligi: u8,
+    /// Yerel komut köprüsü açık mı? Varsayılan `false`: köprü yalnız kullanıcı
+    /// ayarlardan açtığında `127.0.0.1` üzerinde dinler ve jetonla el sıkışır.
+    pub kopru_etkin: bool,
     pub ozel_kabuklar: Vec<OzelKabuk>,
     pub kisayollar: KisayolAyarlari,
 }
@@ -99,6 +101,7 @@ impl Default for Ayarlar {
             sekme_kenarlik_rengi: SekmeKenarlikRengi::Firuze,
             terminal_zemin_rengi: None,
             terminal_zemin_opakligi: ZEMIN_OPAKLIGI_ENCOK,
+            kopru_etkin: false,
             ozel_kabuklar: Vec::new(),
             kisayollar: KisayolAyarlari::default(),
         }
@@ -154,7 +157,6 @@ impl Ayarlar {
             .terminal_zemin_opakligi
             .clamp(ZEMIN_OPAKLIGI_ENAZ, ZEMIN_OPAKLIGI_ENCOK);
     }
-
 
     /// Zemin opaklığının `0..=255` alfa karşılığı (en yakına yuvarlar; 100 → 255, 50 → 128, 0 → 0).
     /// Alan aralık dışıysa önce sınıra çekilir.
@@ -366,6 +368,23 @@ mod sinama {
             };
             assert_eq!(ayar.terminal_zemin_alfasi(), alfa, "%{yuzde}");
         }
+    }
+
+    #[test]
+    fn kopru_varsayilan_kapali_ve_toml_gidip_gelir() {
+        // Güvenlik varsayılanı: köprü kendiliğinden açılmaz.
+        assert!(!Ayarlar::default().kopru_etkin);
+        let eski: Ayarlar = toml::from_str("yazi_tipi = 'Cascadia Mono'")
+            .expect("eski TOML eksik yeni alanla okunmalı");
+        assert!(!eski.kopru_etkin);
+
+        let acik = Ayarlar {
+            kopru_etkin: true,
+            ..Default::default()
+        };
+        let metin = toml::to_string_pretty(&acik).expect("köprü ayarı yazılmalı");
+        let geri: Ayarlar = toml::from_str(&metin).expect("köprü ayarı okunmalı");
+        assert!(geri.kopru_etkin);
     }
 
     #[test]

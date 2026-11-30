@@ -1,0 +1,13 @@
+[package]
+name = "kilim-kopru-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Kilim Uçbirim yerel komut köprüsünün ince istemcisi (kilim-kopru)"
+
+[[bin]]
+name = "kilim-kopru"
+path = "src/main.rs"
+
+[dependencies]
+ucbirim-kopru = { path = "../ucbirim-kopru" }
