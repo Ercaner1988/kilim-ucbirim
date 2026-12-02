@@ -2,7 +2,7 @@
 //! tepkisel `egui` uyandırma döngüsü (`unwrap()` yok).
 
 use crate::kabuk::{KabukProfili, KabukTuru};
-use crate::osc::{OscTarayici, basliktan_dizin_cikar};
+use crate::osc::{OscTarayici, baslik_kisalt, basliktan_dizin_cikar};
 use alacritty_terminal::event::{Event, EventListener, OnResize, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -288,7 +288,7 @@ impl BolmeOturumu {
         if let Some(t) = self.vekil.baslik.lock().as_ref() {
             let temiz = t.trim();
             if !temiz.is_empty() {
-                return temiz.to_string();
+                return baslik_kisalt(temiz);
             }
         }
         self.profil.ad.clone()

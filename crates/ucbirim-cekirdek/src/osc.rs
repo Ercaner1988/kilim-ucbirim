@@ -206,9 +206,53 @@ pub fn basliktan_dizin_cikar(baslik: &str) -> Option<PathBuf> {
     None
 }
 
+/// Başlıktaki program yolunu adına kısaltır: `C:\WINDOWS\system32\cmd.exe - ping` → `cmd - ping`.
+/// Windows konsolları başlığı çalışan programın tam yoluyla değiştirir; sekmede yalnız ad yeter.
+pub fn baslik_kisalt(baslik: &str) -> String {
+    // ASCII küçültme bayt konumlarını korur; dilimler asıl dizgede de geçerlidir.
+    let kucuk = baslik.to_ascii_lowercase();
+    let Some(son) = [".exe", ".com", ".bat", ".cmd"]
+        .iter()
+        .filter_map(|uz| kucuk.find(uz).map(|i| i + uz.len()))
+        .min()
+    else {
+        return baslik.to_string();
+    };
+    // Yolun başı: uzantıdan önceki son `X:\` (ASCII sürücü harfi).
+    let bas = baslik[..son]
+        .rfind(":\\")
+        .and_then(|i| i.checked_sub(1))
+        .filter(|&b| baslik.as_bytes()[b].is_ascii_alphabetic());
+    let Some(bas) = bas else {
+        return baslik.to_string();
+    };
+    let Some(ad) = Path::new(&baslik[bas..son]).file_stem() else {
+        return baslik.to_string();
+    };
+    let once = baslik[..bas].trim_end_matches('"');
+    let sonra = baslik[son..].trim_start_matches('"');
+    format!("{once}{}{sonra}", ad.to_string_lossy())
+}
+
 #[cfg(test)]
 mod sinama {
     use super::*;
+
+    #[test]
+    fn baslik_program_yolu_kisalir() {
+        assert_eq!(baslik_kisalt(r"C:\WINDOWS\system32\cmd.exe"), "cmd");
+        assert_eq!(
+            baslik_kisalt(r"C:\WINDOWS\system32\CMD.EXE - ping"),
+            "CMD - ping"
+        );
+        assert_eq!(
+            baslik_kisalt(r#"Yönetici: "C:\Program Files\Git\bin\bash.exe""#),
+            "Yönetici: bash"
+        );
+        assert_eq!(baslik_kisalt(r"C:\Users\ali"), r"C:\Users\ali");
+        assert_eq!(baslik_kisalt("vim notlar.txt"), "vim notlar.txt");
+        assert_eq!(baslik_kisalt("ş:\\a.exe"), "ş:\\a.exe");
+    }
 
     #[test]
     fn osc7_ve_osc9_ayristirilir_ve_parcali_okumaya_dayanir() {
