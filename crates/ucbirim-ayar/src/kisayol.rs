@@ -20,6 +20,26 @@ pub enum Eylem {
     Yapistir,
     BuyrukPaleti,
     Ayarlar,
+    Hakkinda,
+    KabukDizelgesi,
+    SonrakiBolme,
+    OncekiBolme,
+    YenidenAdlandir,
+    SekmeCogalt,
+    SekmeKapat,
+    SagdakileriKapat,
+    DigerleriniKapat,
+    SekmeyiSolaTasi,
+    SekmeyiSagaTasi,
+    TumunuSec,
+    EkraniTemizle,
+    DizinDegistir,
+    GezgindeAc,
+    DizinYoluKopyala,
+    DizinYerImleri,
+    DiziniYerImineEkle,
+    UstDizineGec,
+
     GecmisteAra,
     GecmisteGeriAra,
     DizinSecerekYeniSekme,
@@ -47,11 +67,8 @@ impl TusBirlesimi {
     pub fn coz(metin: &str) -> Option<Self> {
         let mut mods = Modifiers::NONE;
         let parcalar: Vec<&str> = metin.split('+').map(str::trim).collect();
-        if parcalar.is_empty() {
-            return None;
-        }
-        // Son parça boşsa (örn. "Ctrl++" veya "Alt+Shift++") gerçek tuş '+' demektir.
-        let (mod_parcalar, tus_str) = if parcalar.last() == Some(&"") && parcalar.len() >= 2 {
+        // `Ctrl++` artı tuşudur; eksik yazılmış `Ctrl+` eşleme değildir.
+        let (mod_parcalar, tus_str) = if parcalar.ends_with(&["", ""]) {
             (&parcalar[..parcalar.len() - 2], "+")
         } else {
             (&parcalar[..parcalar.len() - 1], *parcalar.last()?)
@@ -85,6 +102,19 @@ fn tus_coz(s: &str) -> Option<Key> {
         "+" | "plus" => Key::Plus,
         "=" | "equal" | "equals" => Key::Equals,
         "insert" => Key::Insert,
+        "f1" => Key::F1,
+        "f2" => Key::F2,
+        "f3" => Key::F3,
+        "f4" => Key::F4,
+        "f5" => Key::F5,
+        "f6" => Key::F6,
+        "f7" => Key::F7,
+        "f8" => Key::F8,
+        "f9" => Key::F9,
+        "f10" => Key::F10,
+        "f11" => Key::F11,
+        "f12" => Key::F12,
+
         "0" => Key::Num0,
         "1" => Key::Num1,
         "2" => Key::Num2,
@@ -137,6 +167,7 @@ pub struct KisayolAyarlari {
     pub yapistir: String,
     pub buyruk_paleti: String,
     pub ayarlar: String,
+    pub hakkinda: String,
     pub gecmiste_ara: String,
     pub gecmiste_geri_ara: String,
     pub dizin_secerek_yeni_sekme: String,
@@ -162,6 +193,7 @@ impl Default for KisayolAyarlari {
             yapistir: "Ctrl+Shift+V".into(),
             buyruk_paleti: "Ctrl+Shift+P".into(),
             ayarlar: "Ctrl+,".into(),
+            hakkinda: "Ctrl+Shift+H".into(),
             gecmiste_ara: "Ctrl+Shift+F".into(),
             gecmiste_geri_ara: "Ctrl+Shift+B".into(),
             dizin_secerek_yeni_sekme: "Ctrl+Shift+O".into(),
@@ -179,13 +211,40 @@ impl Default for KisayolAyarlari {
 }
 
 impl KisayolAyarlari {
+    /// Fare ipucunda etkin eşlemeyi işlev adıyla birlikte gösterir.
+    pub fn ipucu(&self, ad: &str, eylem: Eylem) -> String {
+        let etiket = self.etiket(eylem);
+        if etiket.is_empty() {
+            ad.to_owned()
+        } else {
+            format!("{ad} ({etiket})")
+        }
+    }
+
+    /// Etkin eşlemelerin kullanıcıya gösterilen tuşları.
+    pub fn etiket(&self, eylem: Eylem) -> String {
+        self.etiketli_eslesmeler()
+            .into_iter()
+            .filter(|(e, _, _)| *e == eylem)
+            .map(|(_, _, etiket)| etiket)
+            .collect::<Vec<_>>()
+            .join(" / ")
+    }
+
+    pub fn eslesmeler(&self) -> Vec<(Eylem, TusBirlesimi)> {
+        self.etiketli_eslesmeler()
+            .into_iter()
+            .map(|(e, b, _)| (e, b))
+            .collect()
+    }
+
     /// Etkileşim sırasına göre `(Eylem, TusBirlesimi, etiket)` listesi üretir.
     /// Shift içeren birleşimler, Shift'siz olanlardan önce değerlendirilir.
-    pub fn eslesmeler(&self) -> Vec<(Eylem, TusBirlesimi)> {
+    fn etiketli_eslesmeler(&self) -> Vec<(Eylem, TusBirlesimi, String)> {
         let mut liste = Vec::new();
         let mut ekle = |eylem: Eylem, metin: &str| {
             if let Some(b) = TusBirlesimi::coz(metin) {
-                liste.push((eylem, b));
+                liste.push((eylem, b, metin.trim().into()));
             }
         };
 
@@ -198,6 +257,26 @@ impl KisayolAyarlari {
         ekle(Eylem::Yapistir, &self.secimden_yapistir);
         ekle(Eylem::BuyrukPaleti, &self.buyruk_paleti);
         ekle(Eylem::Ayarlar, &self.ayarlar);
+        ekle(Eylem::Hakkinda, &self.hakkinda);
+        ekle(Eylem::DizinYerImleri, "Ctrl+Shift+J");
+        ekle(Eylem::DiziniYerImineEkle, "Ctrl+Shift+K");
+        ekle(Eylem::KabukDizelgesi, "Ctrl+Shift+M");
+        ekle(Eylem::SonrakiBolme, "Ctrl+Shift+N");
+        ekle(Eylem::OncekiBolme, "Ctrl+Shift+I");
+        ekle(Eylem::YenidenAdlandir, "Ctrl+Shift+F2");
+        ekle(Eylem::SekmeCogalt, "Ctrl+Shift+F3");
+        ekle(Eylem::SekmeKapat, "Ctrl+Shift+F4");
+        ekle(Eylem::SagdakileriKapat, "Ctrl+Shift+F5");
+        ekle(Eylem::DigerleriniKapat, "Ctrl+Shift+F6");
+        ekle(Eylem::SekmeyiSolaTasi, "Ctrl+Shift+F7");
+        ekle(Eylem::SekmeyiSagaTasi, "Ctrl+Shift+F8");
+        ekle(Eylem::TumunuSec, "Ctrl+Shift+A");
+        ekle(Eylem::EkraniTemizle, "Ctrl+Shift+L");
+        ekle(Eylem::DizinDegistir, "Ctrl+Shift+F9");
+        ekle(Eylem::GezgindeAc, "Ctrl+Shift+F10");
+        ekle(Eylem::DizinYoluKopyala, "Ctrl+Shift+F11");
+        ekle(Eylem::UstDizineGec, "Ctrl+Shift+F12");
+
         ekle(Eylem::GecmisteAra, &self.gecmiste_ara);
         ekle(Eylem::GecmisteGeriAra, &self.gecmiste_geri_ara);
         ekle(Eylem::DizinSecerekYeniSekme, &self.dizin_secerek_yeni_sekme);
@@ -210,16 +289,12 @@ impl KisayolAyarlari {
         ekle(Eylem::YaziSifirla, &self.yazi_sifirla);
 
         for n in 1..=9u8 {
-            if let Some(b) = TusBirlesimi::coz(&format!("Ctrl+Shift+{n}")) {
-                liste.push((Eylem::KabukAc(n), b));
-            }
-            if let Some(b) = TusBirlesimi::coz(&format!("Ctrl+{n}")) {
-                liste.push((Eylem::SekmeyeGit(n), b));
-            }
+            ekle(Eylem::KabukAc(n), &format!("Ctrl+Shift+{n}"));
+            ekle(Eylem::SekmeyeGit(n), &format!("Ctrl+{n}"));
         }
 
         // Shift+Ctrl birleşimleri düz Ctrl birleşimlerinden önce gelsin.
-        liste.sort_by_key(|(_, b)| (!b.mods.shift, !b.mods.alt, !b.mods.ctrl));
+        liste.sort_by_key(|(_, b, _)| (!b.mods.shift, !b.mods.alt, !b.mods.ctrl));
         liste
     }
 
@@ -255,7 +330,23 @@ mod sinama {
         let k = KisayolAyarlari::default();
         let es = k.eslesmeler();
         assert!(es.len() >= 30);
-        for (_, b) in &es {
+        for (idx, (_, b)) in es.iter().enumerate() {
+            assert!(
+                !es[..idx].iter().any(|(_, onceki)| onceki == b),
+                "Çakışan eşleme: {b:?}"
+            );
+            assert!(
+                ![
+                    "Alt+Tab",
+                    "Alt+Esc",
+                    "Alt+Space",
+                    "Ctrl+Esc",
+                    "Ctrl+Shift+Esc"
+                ]
+                .iter()
+                .any(|metin| TusBirlesimi::coz(metin) == Some(*b)),
+                "Windows kısayoluyla çakışma: {b:?}"
+            );
             assert!(
                 !KisayolAyarlari::cli_ile_cakisir_mi(*b),
                 "CLI tuşu ile çakışma: {b:?}"
@@ -264,7 +355,21 @@ mod sinama {
     }
 
     #[test]
+    fn etiket_ayardaki_gecerli_eslemeyi_gosterir() {
+        let mut k = KisayolAyarlari {
+            yeni_sekme: "Ctrl+Shift+Q".into(),
+            ..Default::default()
+        };
+        assert_eq!(k.etiket(Eylem::YeniSekme), "Ctrl+Shift+Q");
+        k.yeni_sekme = "Geçersiz tuş".into();
+        assert!(k.etiket(Eylem::YeniSekme).is_empty());
+    }
+
+    #[test]
     fn ozel_arti_ve_virgul_cozulur() {
+        assert!(TusBirlesimi::coz("Ctrl+").is_none());
+        assert!(TusBirlesimi::coz("Alt+Shift+").is_none());
+        assert_eq!(TusBirlesimi::coz("+").unwrap().tus, Key::Plus);
         let p = TusBirlesimi::coz("Alt+Shift++").unwrap();
         assert!(p.mods.alt && p.mods.shift && p.tus == Key::Plus);
         let c = TusBirlesimi::coz("Ctrl+,").unwrap();

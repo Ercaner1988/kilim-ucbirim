@@ -6,7 +6,7 @@ use egui::{
 };
 use kilim_pencere::{Agirlik, PencereDenetimi, TasarimPaleti, piksele_yuvarla, yazi_tipi};
 use kilim_tema::{Boncuk, PencereDugmesi, boncuk_dugme, pencere_dugmesi};
-use ucbirim_ayar::SekmeKenarlikRengi;
+use ucbirim_ayar::{Eylem, KisayolAyarlari, SekmeKenarlikRengi};
 use ucbirim_cekirdek::{KabukProfili, KabukTuru};
 use ucbirim_tuval::BolmeDugumu;
 
@@ -68,10 +68,14 @@ pub fn sekme_cubugunu_ciz(
     palet: &TasarimPaleti,
     denetim: &mut PencereDenetimi,
     suruklenen_idx: &mut Option<usize>,
+    kisayollar: &KisayolAyarlari,
+    morpheus_basliklar: bool,
 ) -> Option<SekmeEylemi> {
     let mut eylem: Option<SekmeEylemi> = None;
     let ppp = ui.ctx().pixels_per_point();
     let satir_h = ui.available_height().max(30.0);
+    let aile = ucbirim_tuval::morpheus_ailesi();
+    let morpheus = morpheus_basliklar && ui.fonts(|f| f.families().contains(&aile));
 
     // Sağdaki `+` ve `⌄` düğmeleri için yer ayır; sekmeler kalan alana sığdırılır.
     let eylem_genisligi = 74.0;
@@ -111,7 +115,21 @@ pub fn sekme_cubugunu_ciz(
                                     kenarlik_rengi,
                                     palet,
                                     ppp,
+                                    kisayollar,
+                                    morpheus.then_some(&aile),
                                 );
+                                let cevap = if idx < 9 {
+                                    cevap.on_hover_text(
+                                        kisayollar
+                                            .ipucu("Sekmeye geç", Eylem::SekmeyeGit(idx as u8 + 1)),
+                                    )
+                                } else {
+                                    cevap.on_hover_text(format!(
+                                        "Sekmeye geç ({} / {})",
+                                        kisayollar.etiket(Eylem::OncekiSekme),
+                                        kisayollar.etiket(Eylem::SonrakiSekme)
+                                    ))
+                                };
                                 denetim.etkilesimli_ekle(cevap.rect);
                                 sekme_son_x = sekme_son_x.max(cevap.rect.right());
 
@@ -136,33 +154,39 @@ pub fn sekme_cubugunu_ciz(
                                 let sag_daki_var = idx + 1 < sekmeler.len();
                                 let baska_var = sekmeler.len() > 1;
                                 cevap.context_menu(|ui| {
-                                    for (etiket, secim) in [
+                                    for (etiket, buyruk, secim) in [
                                         (
                                             "Yeniden Adlandır",
+                                            Eylem::YenidenAdlandir,
                                             SekmeEylemi::YenidenAdlandirBaslat(idx),
                                         ),
-                                        ("Çoğalt", SekmeEylemi::Cogalt(idx)),
+                                        ("Çoğalt", Eylem::SekmeCogalt, SekmeEylemi::Cogalt(idx)),
                                     ] {
-                                        if ui.button(etiket).clicked() {
+                                        if ui.button(kisayollar.ipucu(etiket, buyruk)).clicked() {
                                             eylem = Some(secim);
                                             ui.close();
                                         }
                                     }
                                     ui.separator();
-                                    for (etiket, etkin, secim) in [
+                                    for (etiket, buyruk, etkin, secim) in [
                                         (
                                             "Sağdakileri Kapat",
+                                            Eylem::SagdakileriKapat,
                                             sag_daki_var,
                                             SekmeEylemi::SagdakileriKapat(idx),
                                         ),
                                         (
                                             "Diğerlerini Kapat",
+                                            Eylem::DigerleriniKapat,
                                             baska_var,
                                             SekmeEylemi::DigerleriniKapat(idx),
                                         ),
                                     ] {
                                         if ui
-                                            .add_enabled(etkin, egui::Button::new(etiket))
+                                            .add_enabled(
+                                                etkin,
+                                                egui::Button::new(kisayollar.ipucu(etiket, buyruk)),
+                                            )
                                             .clicked()
                                         {
                                             eylem = Some(secim);
@@ -197,8 +221,14 @@ pub fn sekme_cubugunu_ciz(
         // `+` yeni sekme boncuğu (firuze: yeni/olumlu eylem).
         let arti_r = boncuk_dugme(ui, Boncuk::Firuze, "+", 24.0);
         arti_r.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Yeni sekme"));
+        let etiket = kisayollar.etiket(Eylem::YeniSekme);
+        let ipucu = if etiket.is_empty() {
+            "Yeni sekme".into()
+        } else {
+            format!("Yeni sekme ({etiket})")
+        };
         let arti_r = arti_r
-            .on_hover_text("Yeni sekme (Ctrl+Shift+T)")
+            .on_hover_text(ipucu)
             .on_hover_cursor(CursorIcon::PointingHand);
         denetim.etkilesimli_ekle(arti_r.rect);
         if arti_r.clicked() {
@@ -206,7 +236,7 @@ pub fn sekme_cubugunu_ciz(
         }
 
         // `⌄` açılır kabuk ve içerik dizelgesi (2. görsel düzeni)
-        let menu_r = kabuk_acilir_menusu(ui, profiller, palet, &mut eylem);
+        let menu_r = kabuk_acilir_menusu(ui, profiller, palet, &mut eylem, kisayollar);
         denetim.etkilesimli_ekle(menu_r.rect);
     });
 
@@ -215,7 +245,7 @@ pub fn sekme_cubugunu_ciz(
 
 #[rustfmt::skip]
 #[allow(clippy::too_many_arguments)]
-fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: f32, yukseklik: f32, kenarlik_rengi: SekmeKenarlikRengi, palet: &TasarimPaleti, ppp: f32) -> (egui::Response, bool) {
+fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: f32, yukseklik: f32, kenarlik_rengi: SekmeKenarlikRengi, palet: &TasarimPaleti, ppp: f32, kisayollar: &KisayolAyarlari, baslik_ailesi: Option<&egui::FontFamily>) -> (egui::Response, bool) {
     let (rect, cevap) = ui.allocate_exact_size(vec2(genislik, yukseklik), Sense::click_and_drag());
     let r = piksele_yuvarla(rect, ppp);
     let kapat_rect = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(18.0, 18.0));
@@ -275,7 +305,8 @@ fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: 
         let metin_x = rozet_r.right() + 6.0;
         let metin_max_w = (kapat_rect.left() - 4.0 - metin_x).max(16.0);
         let agirlik = if etkin { Agirlik::YariKalin } else { Agirlik::Normal };
-        let galley = p.layout_no_wrap(sekme.gorunen_baslik(), yazi_tipi(12.5, agirlik), metin_rengi);
+        let font = baslik_ailesi.map_or_else(|| yazi_tipi(12.5, agirlik), |aile| FontId::new(14.0, aile.clone()));
+        let galley = p.layout_no_wrap(sekme.gorunen_baslik(), font, metin_rengi);
         let kesik_alan = Rect::from_min_max(pos2(metin_x, r.top()), pos2(metin_x + metin_max_w, r.bottom()));
         p.with_clip_rect(kesik_alan).galley(pos2(metin_x, r.center().y - galley.size().y * 0.5), galley, metin_rengi);
         // Kilim teması kırmızı (akik) boncuk kapatma düğmesi; başlık çubuğundaki `Gizle` ile aynı desen.
@@ -285,7 +316,11 @@ fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: 
             })
             .inner;
         kapat_cevap.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Sekmeyi kapat"));
-        kapat_tiklandi = kapat_cevap.clicked();
+        kapat_tiklandi = kapat_cevap.on_hover_text(if etkin {
+            kisayollar.ipucu("Etkin sekmeyi kapat", Eylem::SekmeKapat)
+        } else {
+            "Sekmeyi kapat (klavyeden önce sekmeye geç)".into()
+        }).clicked();
     }
     let _ = idx;
     (cevap.on_hover_cursor(CursorIcon::Default), kapat_tiklandi)
@@ -307,12 +342,23 @@ fn kabuk_acilir_menusu(
     profiller: &[KabukProfili],
     palet: &TasarimPaleti,
     eylem: &mut Option<SekmeEylemi>,
+    kisayollar: &KisayolAyarlari,
 ) -> egui::Response {
     // `⌄` dizelge boncuğu (kehribar: açılır menü/ikincil eylem).
     let dugme = boncuk_dugme(ui, Boncuk::Kehribar, "⌄", 24.0);
     dugme.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Kabuk dizelgesi"));
 
-    egui::Popup::menu(&dugme).show(|ui| {
+    let klavyeyle_ac = ui.ctx().data_mut(|d| {
+        d.remove_temp::<bool>(egui::Id::unique("kabuk-dizelgesi-ac"))
+            .unwrap_or(false)
+    });
+    let popup = egui::Popup::menu(&dugme);
+    let popup = if klavyeyle_ac {
+        popup.open_memory(egui::SetOpenCommand::Bool(true))
+    } else {
+        popup
+    };
+    popup.show(|ui| {
         Frame::NONE
             .fill(palet.yuzey)
             .inner_margin(Margin::same(4))
@@ -320,7 +366,7 @@ fn kabuk_acilir_menusu(
                 ui.set_min_width(270.0);
                 for (idx, profil) in profiller.iter().enumerate() {
                     let kisayol = if idx < 9 {
-                        format!("Ctrl+Shift+{}", idx + 1)
+                        kisayollar.etiket(Eylem::KabukAc(idx as u8 + 1))
                     } else {
                         String::new()
                     };
@@ -339,25 +385,41 @@ fn kabuk_acilir_menusu(
 
                 // Yönetim girdileri Kilim boncuğu taşır: ayarlar (telkari), buyruk
                 // paleti (lapis), hakkında (sırma). Kapatma her yerde akik kalır.
-                for (boncuk, baslik, kisayol, secim) in [
-                    (Boncuk::Telkari, "Ayarlar", "Ctrl+,", SekmeEylemi::AyarlarAc),
+                for (boncuk, baslik, buyruk, secim) in [
+                    (
+                        Boncuk::Telkari,
+                        "Ayarlar",
+                        Eylem::Ayarlar,
+                        SekmeEylemi::AyarlarAc,
+                    ),
                     (
                         Boncuk::Lapis,
                         "Buyruk Paleti",
-                        "Ctrl+Shift+P",
+                        Eylem::BuyrukPaleti,
                         SekmeEylemi::BuyrukPaletiAc,
                     ),
-                    (Boncuk::Sirma, "Hakkında", "", SekmeEylemi::HakkindaAc),
+                    (
+                        Boncuk::Sirma,
+                        "Hakkında",
+                        Eylem::Hakkinda,
+                        SekmeEylemi::HakkindaAc,
+                    ),
                 ] {
-                    let yanit =
-                        menu_satiri(ui, MenuIkon::Boncuk(boncuk), baslik, kisayol, false, palet);
+                    let yanit = menu_satiri(
+                        ui,
+                        MenuIkon::Boncuk(boncuk),
+                        baslik,
+                        &kisayollar.etiket(buyruk),
+                        false,
+                        palet,
+                    );
                     menu_sec(ui, yanit, eylem, secim);
                 }
             });
     });
 
     dugme
-        .on_hover_text("Kabuk seç veya yönetim dizelgesini aç")
+        .on_hover_text(kisayollar.ipucu("Kabuk ve yönetim dizelgesi", Eylem::KabukDizelgesi))
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -440,6 +502,11 @@ fn menu_satiri(
             );
         }
     }
+    let cevap = if kisayol.is_empty() {
+        cevap
+    } else {
+        cevap.on_hover_text(kisayol)
+    };
     cevap.on_hover_cursor(CursorIcon::PointingHand)
 }
 

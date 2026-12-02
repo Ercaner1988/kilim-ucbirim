@@ -58,6 +58,8 @@ pub enum SekmeKenarlikRengi {
 #[serde(default)]
 pub struct Ayarlar {
     pub yazi_tipi: String,
+    /// Yerel Morpheus TR dosyası varsa yalnız sekme başlıklarında kullanır.
+    pub morpheus_basliklar: bool,
     pub yazi_boyutu: f32,
     pub satir_yuksekligi_carpani: f32,
     pub varsayilan_kabuk: Option<String>,
@@ -88,6 +90,7 @@ impl Default for Ayarlar {
     fn default() -> Self {
         Self {
             yazi_tipi: "Cascadia Mono".into(),
+            morpheus_basliklar: false,
             yazi_boyutu: 13.5,
             satir_yuksekligi_carpani: 1.22,
             varsayilan_kabuk: None,
@@ -192,6 +195,51 @@ impl Ayarlar {
     }
 }
 
+/// Terminal dizin yer imleri; Ayarlar penceresindeki kaydedilmemiş değişikliklerden bağımsızdır.
+#[derive(Default, Serialize, Deserialize)]
+pub struct DizinYerImleri {
+    pub dizinler: Vec<PathBuf>,
+}
+
+impl DizinYerImleri {
+    fn dosya_yolu() -> Result<PathBuf, AyarHatasi> {
+        Ayarlar::dosya_yolu()
+            .map(|yol| yol.with_file_name("dizin-yer-imleri.toml"))
+            .ok_or(AyarHatasi::DizinYok)
+    }
+
+    pub fn yukle() -> Result<Self, AyarHatasi> {
+        Self::yukle_yoldan(&Self::dosya_yolu()?)
+    }
+
+    fn yukle_yoldan(yol: &Path) -> Result<Self, AyarHatasi> {
+        match std::fs::read_to_string(yol) {
+            Ok(metin) => toml::from_str(&metin).map_err(|e| AyarHatasi::Toml(e.to_string())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Değişikliği diskteki son listeye uygular; okunamayan listeyi ezmez.
+    pub fn guncelle(yol: &Path, ekle: bool) -> Result<Self, AyarHatasi> {
+        Self::guncelle_yoldan(&Self::dosya_yolu()?, yol, ekle)
+    }
+
+    fn guncelle_yoldan(dosya: &Path, yol: &Path, ekle: bool) -> Result<Self, AyarHatasi> {
+        let mut liste = Self::yukle_yoldan(dosya)?;
+        if ekle {
+            if !liste.dizinler.iter().any(|p| p == yol) {
+                liste.dizinler.push(yol.to_path_buf());
+            }
+        } else {
+            liste.dizinler.retain(|p| p != yol);
+        }
+        let metin = toml::to_string_pretty(&liste).map_err(|e| AyarHatasi::Toml(e.to_string()))?;
+        atomik_yaz(dosya, metin.as_bytes())?;
+        Ok(liste)
+    }
+}
+
 /// Yarım yazım korumalı atomik dosya yazımı: geçici `.tmp` dosyasına yazar ve `fs::rename` ile taşır.
 pub fn atomik_yaz(yol: &Path, icerik: &[u8]) -> std::io::Result<()> {
     if let Some(ust) = yol.parent() {
@@ -224,6 +272,37 @@ fn kullanici_masaustu() -> Option<PathBuf> {
 #[cfg(test)]
 mod sinama {
     use super::*;
+
+    #[test]
+    fn dizin_yer_imleri_kalicidir_ve_bozuk_dosya_ezilmez() {
+        let dosya =
+            std::env::temp_dir().join(format!("kilim-yer-imleri-{}.toml", std::process::id()));
+        let dizin = std::env::temp_dir().join("İşler ve Şiir");
+        assert!(
+            DizinYerImleri::yukle_yoldan(&dosya)
+                .unwrap()
+                .dizinler
+                .is_empty()
+        );
+        for _ in 0..2 {
+            DizinYerImleri::guncelle_yoldan(&dosya, &dizin, true).unwrap();
+        }
+        assert_eq!(
+            DizinYerImleri::yukle_yoldan(&dosya).unwrap().dizinler,
+            [dizin.clone()]
+        );
+        DizinYerImleri::guncelle_yoldan(&dosya, &dizin, false).unwrap();
+        assert!(
+            DizinYerImleri::yukle_yoldan(&dosya)
+                .unwrap()
+                .dizinler
+                .is_empty()
+        );
+        std::fs::write(&dosya, b"dizinler = [").unwrap();
+        assert!(DizinYerImleri::guncelle_yoldan(&dosya, &dizin, true).is_err());
+        assert_eq!(std::fs::read(&dosya).unwrap(), b"dizinler = [");
+        std::fs::remove_file(dosya).unwrap();
+    }
 
     #[test]
     fn toml_gidip_gelir_ve_atomik_yazilir() {

@@ -1,58 +1,48 @@
-# Kilim Uçbirim
+# Kilim Uçbirim — Başvuru ve İşletim El Kitabı (CHM Kılavuzu)
 
 <p align="center">
   <a href="README.md">🇹🇷 Türkçe</a>
 </p>
 
 <p align="center">
-  <a href="#ne-işe-yarar"><strong>📖 Belgeler</strong></a> • <a href="#lisans"><strong>⚖️ Lisans</strong></a>
-</p>
-
-<p align="center">
-  <strong>Alacritty'nin uçbirim çekirdeği (<code>alacritty_terminal</code>) üzerine egui + wgpu ile kurulmuş, sekmeli, Kilim temalı Windows uçbirimi ve ortak pencere katmanı.</strong>
+  <a href="#ne-işe-yarar"><strong>📖 Belgeler</strong></a> • <a href="LICENSE"><strong>⚖️ Lisans</strong></a>
 </p>
 
 ---
 
-> **Bu depo neden bir Alacritty çatalı?** Kilim Uçbirim, Alacritty'nin terminal öykünücüsünü
-> (`alacritty_terminal` sandığı, 0.26.0) çekirdek olarak kullanır; çizimi ve arayüzü Alacritty'nin
-> OpenGL katmanı yerine egui + wgpu ile yeniden yazar. Bu dal (`kilim-ucbirim`) Alacritty'nin
-> kaynağını değiştirmez, kendi geçmişiyle ayrı durur; `alacritty_terminal`'i crates.io'dan
-> bağımlılık olarak alır. Upstream `master` dalı çatalda olduğu gibi korunur.
+## 📑 İçindekiler ve Sekmeli Dizin (Index & Navigation)
 
-## Mimari
+<details open>
+<summary><strong>[Ağaç Dizinini Daralt / Genişlet]</strong></summary>
 
-Çalışma alanı altı sandıktan oluşur. Sorumluluk akışı aşağıdan yukarıya:
+- [Ne işe yarar](#ne-işe-yarar)
+- [Örnek kullanım](#örnek-kullanım)
+  - [Varsayılan kısayollar](#varsayılan-kısayollar)
+  - [Ayarlar ve yerel yazı tipleri](#ayarlar-ve-yerel-yazı-tipleri)
+- [Kurulum](#kurulum)
+- [Bağımlılıklar](#bağımlılıklar)
+- [Mimari](#mimari)
+- [Yenilikler](#yenilikler)
 
-```text
-kilim-ucbirim (ikili)
- └─ ucbirim-arayuz   sekme çubuğu, menüler, pencereler
-     ├─ ucbirim-tuval     hücre / imleç / seçim çizimi, bölmeler
-     ├─ ucbirim-cekirdek  alacritty_terminal + ConPTY köprüsü, kabuk algılama
-     ├─ ucbirim-ayar      ucbirim.toml, kısayollar
-     └─ kilim-pencere     ortak çerçevesiz pencere katmanı (Nazar ve İbnünnedim de kullanır)
-```
+</details>
 
-| Sandık | Sorumluluk |
-|---|---|
-| `kilim-pencere` | Çerçevesiz Win32 pencere (`WM_NCCALCSIZE`, `WM_NCHITTEST`, kenar/köşe boyutlandırma, Snap Layouts, çoklu monitör DPI), wgpu kurulumu (DirectX 12 ya da önce Vulkan), Inter yazı tipleri, iki başlık düğmesi stili (Windows 11 ölçülü `WindowsKilim` ve Nazar'ın `Boncuk` düğmeleri), `KilimUygulama` sözleşmesi. |
-| `ucbirim-cekirdek` | `alacritty_terminal` + Windows ConPTY köprüsü, `OSC 7` / `OSC 9;9` geçerli dizin izleme, kabuk algılama (Windows PowerShell, PowerShell 7, CMD, Git Bash, WSL dağıtımları, VS Developer kabukları, `alacritty.toml` kabuğu), çok satırlı yapıştırma çözümlemesi, sürükle-bırak yol alıntılama. |
-| `ucbirim-tuval` | Kesirli DPI'da (ör. %125) piksel hizalı hücre/imleç/seçim çizimi, vektörel kutu çizim glifleri (`U+2500..U+259F`), ikili ağaç yatay/dikey bölme. |
-| `ucbirim-arayuz` | Sekme çubuğu (sürükleyerek sıralama, orta tıkla kapatma), kabuk menüsü (`⌄`), yapıştırma onayı, Buyruk Paleti, Ayarlar, Geçmişte Arama, Hakkında. |
-| `ucbirim-ayar` | `ucbirim.toml` kalıcılığı (geçici dosya + `rename` ile atomik yazım), kabuk CLI kısayollarıyla çakışmayan tuş birleşimleri, GPU arka uç seçimi. |
-| `kilim-ucbirim` | Giriş noktası: `kilim_pencere::calistir` ile `WindowsKilim` stilinde açılır. |
+---
 
 ## Ne işe yarar
 
-- **Windows uçbirimi:** Kabuklar ConPTY üzerinden çalışır; her sekme ya da bölme ayrı bir kabuktur.
-- **Varsayılan kabuk:** Ayarlarda açık bir seçim yoksa `%APPDATA%\alacritty\alacritty.toml`
-  dosyasındaki `terminal.shell` kabuğu açılır. Böylece Alacritty'de kurulu kabuk (yazarın
-  düzeninde Node'suz `pwsh-bun` sarmalayıcısı) Kilim Uçbirim'de de varsayılan olur. Bu dosya
-  yoksa algılanan ilk kabuk açılır.
-- **Ortak pencere katmanı:** `kilim-pencere`, aynı yazarın iki egui uygulaması **Nazar**
-  (yerel dosya arama) ve **İbnünnedim** (yerel gömme sunucusu) tarafından da kullanılır. Üç
-  uygulama aynı çerçeveyi, başlık davranışını ve temayı paylaşır.
-- **Boşta yük yok:** Çizim yalnız girdi geldiğinde ya da kabuk çıktı ürettiğinde istenir.
+**Kilim Uçbirim**, Windows için sekmeli ve bölünebilir bir uçbirim öykünücüsüdür. Alacritty’nin `alacritty_terminal` çekirdeğini Windows ConPTY ile kullanır; arayüzü ve çizimi egui, wgpu ve Kilim temasıyla sağlanır. Çataldaki `master` Alacritty geçmişidir, Kilim kodu ayrı geçmişte geliştirilir.
+
+- **Dizin yer imleri:** Alt çubuktaki `★` ile geçerli dizini kaydedin; **Yer İmleri** menüsünden seçerek o dizinde yeni kabuk açın.
+- **Sekmeler, bölmeler ve Buyruk Paleti:** Kabuk profilleri, sürükle-sırala, geçmişte arama ve fare ipuçlarında görünen etkin kısayollar.
+- **Windows kabukları:** PowerShell, CMD, Git Bash ve WSL dahil algılanan profiller. Ayarlarda kabuk seçilmediyse Alacritty’nin `terminal.shell` tercihi okunabilir.
+- **Kilim görünümü:** Açık/koyu tema, boncuk düğmeleri, ayarlanabilir renk ve saydamlık, kesirli DPI’da hücre hizası.
+- **Yerel komut köprüsü:** `kilim-kopru.exe` ayrı istemcidir. Ayarlarda açıkça etkinleştirilmedikçe köprü kapalıdır; yalnız geri döngüye bağlanır ve bağlantıda jeton ister. Jetonu paylaşmayın. Köprünün erişimi, açık uçbirim oturumlarında komut çalıştırmayı kapsar; yalnız güvendiğiniz yerel istemciler için açın.
+
+## Örnek kullanım
+
+1. `kilim-ucbirim.exe` dosyasını çalıştırın veya bir dizinde `kilim-ucbirim.exe --dizin .` kullanın.
+2. `Ctrl+Shift+T` ile sekme, `Ctrl+Shift+P` ile Buyruk Paleti açın.
+3. Alt çubuktan bir dizin kaydedin; `Ctrl+Shift+J` ile yer imlerini açın.
 
 ### Varsayılan kısayollar
 
@@ -65,115 +55,79 @@ kilim-ucbirim (ikili)
 | Kayıtlı kabuğu yeni sekmede aç | `Ctrl+Shift+1` .. `Ctrl+Shift+9` |
 | Kopyala / yapıştır | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
 | Buyruk Paleti | `Ctrl+Shift+P` |
-| Ayarlar | `Ctrl+,` |
-| Geçmişte arama | `Ctrl+Shift+F` |
+| Ayarlar / Ayarları Kaydet (Ayarlar açıkken) | `Ctrl+,` / `Ctrl+S` |
+| Kabuk ve yönetim dizelgesi / Hakkında | `Ctrl+Shift+M` / `Ctrl+Shift+H` |
+| Geçmişte ileri / geri arama | `Ctrl+Shift+F` / `Ctrl+Shift+B` |
+| Sonraki / önceki arama sonucu (arama açıkken) | `Enter` / `Shift+Enter` |
+| Sonraki / önceki bölmeye odaklan | `Ctrl+Shift+N` / `Ctrl+Shift+I` |
+| Etkin sekmeyi yeniden adlandır / çoğalt / kapat | `Ctrl+Shift+F2` / `Ctrl+Shift+F3` / `Ctrl+Shift+F4` |
+| Sağdaki / diğer sekmeleri kapat | `Ctrl+Shift+F5` / `Ctrl+Shift+F6` |
+| Etkin sekmeyi sola / sağa taşı | `Ctrl+Shift+F7` / `Ctrl+Shift+F8` |
+| Çalışma dizinini değiştir / Gezginde aç / panoya al / üst dizine geç | `Ctrl+Shift+F9` / `Ctrl+Shift+F10` / `Ctrl+Shift+F11` / `Ctrl+Shift+F12` |
+| Tümünü seç / ekranı temizle | `Ctrl+Shift+A` / `Ctrl+Shift+L` |
+| Dizin yer imlerini göster / geçerli dizini kaydet | `Ctrl+Shift+J` / `Ctrl+Shift+K` |
+| Yapıştırma onayı: olduğu gibi / tek satır / iptal | `Ctrl+Enter` / `Alt+T` / `Esc` |
 | Dizin seçerek yeni sekme | `Ctrl+Shift+O` |
 | Yatay / dikey / akıllı bölme | `Alt+Shift+-` / `Alt+Shift++` / `Alt+Shift+D` |
 | Yazı boyutu | `Ctrl++` / `Ctrl+-` / `Ctrl+0` |
 
-Kısayollar kabuğun kendi `Ctrl+C`, `Ctrl+D`, `Ctrl+R`, `Ctrl+L` gibi tuşlarıyla çakışmaz ve
-`ucbirim.toml` içinden değiştirilebilir.
+Varsayılan eşlemeler kabuğun `Ctrl+C`, `Ctrl+D`, `Ctrl+R` ve `Ctrl+L` gibi tuşlarını korur.
+`ucbirim.toml` içindeki `[kisayollar]` alanları, karşılığı olan eşlemeleri değiştirir. Buyruk
+Paleti’nde aramayla tek sonuca kaldığınızda `Enter` o sonucu çalıştırır. Bu yol, numaralı
+kısayolların dışındaki kabuk profillerinde de kullanılabilir.
+
+Alt dizin çubuğundaki `★` geçerli dizini yer imlerine ekler. **Yer İmleri** listesinden
+bir dizin seçmek, mevcut oturumu değiştirmeden o dizinde varsayılan kabukla yeni bir sekme
+başlatır. Listeden başka bir klasör de eklenebilir; **Kaldır** yalnızca yer imini siler.
+Liste `ucbirim.toml` yanında `dizin-yer-imleri.toml` dosyasında ayrı saklanır.
+
+### Ayarlar ve yerel yazı tipleri
+
+Windows’ta tercihler `%APPDATA%/kilim-ucbirim/ucbirim.toml` altında tutulur. Ayarlar açıkken `Ctrl+S` kaydeder. Monospace yazı tipi terminal ızgarasına uygulanır. İsteğe bağlı **Morpheus Türkçe** ise yalnız sekme başlıkları içindir: kullanma hakkınız olan `MORPHEUS-TR.ttf` dosyasını aynı ayar klasörünün altındaki `fontlar/` dizinine koyup uygulamayı yeniden açın ve seçeneği Ayarlar’dan etkinleştirin. Morpheus ikiliye ve depoya dahil edilmez.
 
 ## Kurulum
 
-Gereksinimler: Windows 10/11, Rust (edition 2024 destekleyen kararlı sürüm), DirectX 12 ya da
-Vulkan destekli bir GPU.
+**Hedef:** Windows 10/11 x64, MSVC Rust araç zinciri ve güncel DirectX 12 veya Vulkan sürücüsü. İlk genel ikili paket henüz yayımlanmadı. Rust aracının yanı sıra Visual Studio Build Tools’un C++ bileşenleri ve Windows SDK gerekir.
 
 ```sh
-git clone -b kilim-ucbirim https://github.com/Ercaner1988/kilim-ucbirim
+git clone --branch kilim-ucbirim https://github.com/Ercaner1988/kilim-ucbirim.git
 cd kilim-ucbirim
-cargo build --release -p kilim-ucbirim
+cargo build --locked --release -p kilim-ucbirim -p kilim-kopru-cli
+cargo test --locked --workspace
 ```
 
-İkili `target/release/kilim-ucbirim.exe` olarak çıkar. Tema sandığı `kilim-tema`
-[Ercaner1988/kilim-tema](https://github.com/Ercaner1988/kilim-tema) deposundan sabit bir
-commit'e bağlı olarak çekilir.
-
-## Örnek kullanım
-
-```sh
-cargo run --release -p kilim-ucbirim
-```
-
-Windows Terminal'den açmak için bir profilin `commandline` alanına ikilinin yolu yazılabilir.
-
-### `kilim-pencere`'yi başka bir uygulamada kullanmak
-
-Uygulama `KilimUygulama` niteliğini uygular; çerçeve, başlık düğmeleri ve Win32 davranışı
-katmandan gelir:
-
-```rust
-use kilim_pencere::{KapatmaKarari, KilimUygulama, PencereDenetimi};
-use kilim_tema::TemaTercihi;
-
-pub trait KilimUygulama {
-    fn tercih(&self) -> &TemaTercihi;
-    fn tercih_mut(&mut self) -> &mut TemaTercihi;
-    /// Başlık bandının sol bölümü; sağdaki pencere düğmelerini katman yerleştirir.
-    fn ust_cubuk(&mut self, ui: &mut egui::Ui, denetim: &mut PencereDenetimi);
-    /// Pencerenin gövdesi.
-    fn govde(&mut self, ui: &mut egui::Ui, denetim: &mut PencereDenetimi);
-    fn kapatma_istegi(&mut self, _ctx: &egui::Context) -> KapatmaKarari {
-        KapatmaKarari::Kapat
-    }
-    fn olcek_degisti(&mut self, _yeni_ppp: f32) {}
-}
-```
-
-- Başlık bandına konan tıklanabilir öğeler `PencereDenetimi::etkilesimli_ekle(rect)` ile
-  bildirilir; bildirilmeyen yerler Win32'de `HTCAPTION` sayılır (sürükleme).
-- `calistir` önce ortak Inter yazı tiplerini kurar, sonra uygulamanın kurucusunu çağırır;
-  uygulama kendi yazı tiplerini (ör. simge yazı tipleri) üstüne kurabilir.
-
-## Kalite ve Doğrulama Kapıları
-
-```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
-
-Kurallar: üretim kodunda `unwrap` / `panic` yok; `unsafe` yalnız Win32 çağrılarında ve her
-blokta `// SAFETY:` açıklamasıyla; hiçbir kaynak dosyası 1500 satırı aşmaz; arayüz metinleri
-Türkçe; OpenGL (`glow`) kapalı.
+`target/release/` altında `kilim-ucbirim.exe` (uygulama) ve `kilim-kopru.exe` (isteğe bağlı CLI) oluşur. Uygulama taşınabilir çalışır; varsayılan Windows uçbirimini değiştirmek gerekmez. `betikler/` altındaki deneysel Windows entegrasyonu genel kurucunun parçası değildir.
 
 ## Bağımlılıklar
 
-<!-- kapi-belge:bagimliliklar:start -->
-| Bağımlılık | Bildirilen sürüm |
+- `alacritty_terminal` — VT/ANSI ve terminal durum modeli (Apache-2.0).
+- `egui`, `eframe`, `wgpu` — arayüz ve çizim; `kilim-tema` tema ve varlıkları sağlar.
+- Windows ConPTY ve Win32 — kabuk oturumları ve pencere entegrasyonu.
+- Inter — SIL Open Font License 1.1; [lisans metni](crates/kilim-pencere/assets/fonts/LICENSE.txt).
+
+Kesin revizyonlar ve sürümler [Cargo.toml](Cargo.toml) ve [Cargo.lock](Cargo.lock) dosyalarında bulunur. Proje kodu [MIT](LICENSE) ile dağıtılır; bağımlılıkların ve fontların kendi koşulları vardır.
+
+## Mimari
+
+[![Kilim Uçbirim mimari diyagramı](docs/mimari.svg)](docs/mimari.html)
+
+**[Etkileşimli mimariyi aç](docs/mimari.html)** · GitHub HTML’yi sayfada çalıştırmaz; dosyayı **Raw / Download** üzerinden indirip tarayıcıda açın. Düğümleri seçebilir, haritayı sürükleyip yakınlaştırabilirsiniz. Grafik Archify-Graft’in çalışma alanı indeksinden üretilmiştir; çalışma zamanı yürütme izi değildir.
+
+| Sandık | Sorumluluk |
 |---|---|
-| `eframe` | `{ version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }` |
-| `egui` | `{ version = "0.37.0", features = ["monochrome_emoji_fonts"] }` |
-| `egui_kittest` | `{ version = "0.37.0", features = ["wgpu"] }` |
-| `kilim-tema` | `{ git = "https://github.com/Ercaner1988/kilim-tema", rev = "116e971546131f73c9527e7ff38fee075fa49a99" }` |
-| `pollster` | `1` |
-| `raw-window-handle` | `0.6` |
-| `serde` | `{ version = "1", features = ["derive"] }` |
-| `toml` | `0.8` |
-| `thiserror` | `2` |
-| `rfd` | `{ version = "0.17", default-features = false }` |
-| `windows-sys` | `{ version = "0.61.2", features = [` |
-<!-- kapi-belge:bagimliliklar:end -->
+| `kilim-ucbirim` | Windows masaüstü ikilisinin giriş noktası |
+| `kilim-pencere` | Win32 pencere, DPI, başlık denetimleri ve wgpu kurulumu |
+| `ucbirim-arayuz` | Sekmeler, Ayarlar, Buyruk Paleti, yer imleri ve köprü bağlama |
+| `ucbirim-tuval` | Terminal ızgarası, bölmeler, VT girdisi ve font kurulumu |
+| `ucbirim-cekirdek` | ConPTY, Alacritty çekirdeği, kabuk algılama ve OSC dizin izleme |
+| `ucbirim-ayar` | TOML, kısayollar ve dizin yer imleri |
+| `ucbirim-devralma` | Windows uçbirim devralma katmanı |
+| `ucbirim-kopru` | Yerel köprü protokolü, jeton ve çıktı tamponu |
+| `kilim-kopru-cli` | `kilim-kopru.exe` yerel istemcisi |
 
 ## Yenilikler
 
-### 2026-11-28
+Bu çalışma ağacında dizin yer imleri, kısayol keşfi, ayar kayıt geri bildirimi, aynı karede sıralı klavye girdisi ve yerel Morpheus başlık seçeneği var. Bunlar bir GitHub Release yayımlandığı anlamına gelmez.
 
-- **Ortak pencere katmanı üç uygulamada:** Nazar ve İbnünnedim kendi çerçevelerini bırakıp
-  `kilim-pencere` + `KilimUygulama`'ya geçti (egui 0.37).
-- **Boncuk düğmeleri:** `PencereDugmeStili::Boncuk` eklendi. Mavi boncuk tıklanınca Windows
-  küçültmesi yapar, sürüklenince pencereyi taşır; turuncu büyütür ya da önceki boyuta döner;
-  kırmızı kapatma isteği gönderir (Nazar bunu sistem tepsisine gizlemeye çevirir).
-- **Yazı tipi sırası düzeltildi:** Katman, uygulamanın kurduğu yazı tiplerini artık ezmiyor.
-  Önceden Nazar'daki `×` gibi simgeler ve kalın başlıklar boş kutu olarak çiziliyordu.
-- **Varsayılan kabuk:** Açık seçim yoksa Alacritty yapılandırmasındaki kabuk açılır.
-- **GPU arka ucu ayarı:** `ucbirim.toml` içindeki `gpu_arka_ucu`
-  (`DirectX12` | `VulkanOnceDirectX12`) TOML'a yazılıp geri okunabildiği sınamayla doğrulandı.
-
-## Lisans
-
-Kilim Uçbirim kodu MIT lisanslıdır (bkz. [LICENSE](LICENSE)). Gömülü Inter yazı tipleri SIL Open
-Font License 1.1 altındadır (`crates/kilim-pencere/assets/fonts/LICENSE.txt`).
-`alacritty_terminal` Apache-2.0 lisanslı bir bağımlılıktır; kaynağı bu dala kopyalanmamıştır.
-
-<!-- kapi-belge:kaynak=e6335391a18798c9 -->
+- [Arayüz yol haritası ve canlı doğrulama listesi](ARAYUZ-YOL-HARITASI.md)
+- [Alacritty, WezTerm ve Rio karşılaştırması ve yayın kapıları](docs/yayin-karsilastirmasi.md)

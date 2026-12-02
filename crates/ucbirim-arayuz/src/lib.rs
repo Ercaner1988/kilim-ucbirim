@@ -12,12 +12,13 @@ use kilim_pencere::{
 use kilim_tema::{Rol, RolVer, TemaTercihi, Varyant};
 use kopru::{KopruDurumu, taniticilari_topla};
 use pencereler::{
-    PaletSecimi, YapistirmaKarari, ayarlar_penceresi_ciz, buyruk_paleti_ciz,
-    hakkinda_penceresi_ciz, kapatma_boncugu, yapistirma_onayi_ciz, yeniden_adlandir_penceresi_ciz,
+    PaletSecimi, YapistirmaKarari, YerImiSecimi, ayarlar_penceresi_ciz, buyruk_paleti_ciz,
+    dizin_yer_imleri_ciz, hakkinda_penceresi_ciz, kapatma_boncugu, yapistirma_onayi_ciz,
+    yeniden_adlandir_penceresi_ciz,
 };
 use sekme_cubugu::{Sekme, SekmeEylemi, sekme_cubugunu_ciz};
 use std::path::PathBuf;
-use ucbirim_ayar::{Ayarlar, Eylem};
+use ucbirim_ayar::{Ayarlar, DizinYerImleri, Eylem, TusBirlesimi};
 use ucbirim_cekirdek::alacritty_terminal::term::TermMode;
 use ucbirim_cekirdek::alacritty_terminal::term::search::Match;
 use ucbirim_cekirdek::{
@@ -31,6 +32,131 @@ use ucbirim_tuval::{
 
 pub const TEMA_ADI: &str = "kilim-ucbirim";
 
+enum KlavyeGirdisi {
+    Eylem(Eylem),
+    Yapistir(String),
+    Terminal(Event),
+    Yoksay,
+}
+
+fn klavye_girdisi(olay: Event, kisayollar: &[(Eylem, TusBirlesimi)]) -> KlavyeGirdisi {
+    if let Event::Key {
+        key,
+        pressed: true,
+        repeat,
+        modifiers,
+        ..
+    } = &olay
+        && let Some((eylem, _)) = kisayollar.iter().find(|(_, birlesim)| {
+            *key == birlesim.tus
+                && modifiers.ctrl == birlesim.mods.ctrl
+                && modifiers.alt == birlesim.mods.alt
+                && !modifiers.mac_cmd
+                && (modifiers.shift == birlesim.mods.shift
+                    || *key == Key::Plus && !birlesim.mods.shift)
+        })
+    {
+        return if *repeat {
+            KlavyeGirdisi::Yoksay
+        } else {
+            KlavyeGirdisi::Eylem(*eylem)
+        };
+    }
+    match olay {
+        Event::Paste(metin) => KlavyeGirdisi::Yapistir(metin),
+        _ => KlavyeGirdisi::Terminal(olay),
+    }
+}
+
+#[cfg(all(test, windows))]
+mod klavye_sinamasi {
+    use super::*;
+    use egui::{Modifiers, RawInput};
+
+    fn bas(tus: Key, mods: Modifiers) -> Event {
+        Event::Key {
+            key: tus,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: mods,
+        }
+    }
+
+    #[test]
+    fn ayni_karede_sekme_eylemleri_gelis_sirasiyla_islenir() {
+        let ctx = Context::default();
+        let cc = kilim_pencere::eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = UcbirimUygulamasi::yeni(&cc);
+        app.ayar.kisayollar = Default::default();
+        let ilk = app.sekmeler[0].id;
+        app.eylemi_calistir(&ctx, Eylem::YeniSekme);
+        assert_eq!(app.sekmeler.len(), 2);
+        app.etkin_sekme = 0;
+        let _ = ctx
+            .run_ui(
+                RawInput {
+                    events: vec![
+                        bas(Key::Num2, Modifiers::CTRL),
+                        bas(Key::Tab, Modifiers::CTRL),
+                    ],
+                    ..Default::default()
+                },
+                |ui| app.klavye_ve_pano_isle(ui.ctx()),
+            )
+            .textures_delta
+            .clear();
+        assert_eq!(app.sekmeler[app.etkin_sekme].id, ilk);
+    }
+
+    #[test]
+    fn yer_imi_kabuk_profilinin_baslangic_dizininden_onceliklidir() {
+        let ctx = Context::default();
+        let cc = kilim_pencere::eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = UcbirimUygulamasi::yeni(&cc);
+        let mut profil = app.varsayilan_profil();
+        let hedef = std::env::temp_dir();
+        let baska = std::env::current_dir().unwrap();
+        assert_ne!(hedef, baska);
+        profil.baslangic_dizini = Some(baska);
+        profil.varsayilan_mi = true;
+        app.profiller = vec![profil];
+        let onceki = app.sekmeler.len();
+        app.yer_imleri_acik = true;
+        app.yer_iminde_sekme_ac(&ctx, hedef.clone());
+        assert_eq!(app.sekmeler.len(), onceki + 1);
+        assert_eq!(app.etkin_bolme().unwrap().calisma_dizini(), hedef);
+        assert!(!app.yer_imleri_acik);
+    }
+
+    #[test]
+    fn ayarlar_acildiktan_sonraki_tus_terminalde_islenmez() {
+        let ctx = Context::default();
+        let cc = kilim_pencere::eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = UcbirimUygulamasi::yeni(&cc);
+        app.ayar.kisayollar = Default::default();
+        let _ = ctx
+            .run_ui(
+                RawInput {
+                    events: vec![
+                        bas(Key::Comma, Modifiers::CTRL),
+                        Event::Text("İŞIK".into()),
+                        bas(Key::T, Modifiers::CTRL | Modifiers::SHIFT),
+                    ],
+                    ..Default::default()
+                },
+                |ui| {
+                    app.klavye_ve_pano_isle(ui.ctx());
+                    assert!(ui.input(|i| i.events.is_empty()));
+                },
+            )
+            .textures_delta
+            .clear();
+        assert!(app.ayarlar_acik);
+        assert_eq!(app.sekmeler.len(), 1);
+    }
+}
+
 pub struct UcbirimUygulamasi {
     tercih: TemaTercihi,
     ayar: Ayarlar,
@@ -41,8 +167,11 @@ pub struct UcbirimUygulamasi {
     imlec: ImlecDurumu,
     suruklenen_sekme: Option<usize>,
     gpu_ozet: String,
+    yer_imleri: DizinYerImleri,
+    yer_imleri_acik: bool,
+    yer_imleri_mesaj: Option<String>,
 
-    yapistirma_onayi: Option<YapistirmaAnalizi>,
+    yapistirma_onayi: Option<(u64, YapistirmaAnalizi)>,
     ayarlar_acik: bool,
     ayar_durum_mesaji: Option<String>,
     palet_acik: bool,
@@ -85,6 +214,9 @@ impl UcbirimUygulamasi {
             imlec: ImlecDurumu::default(),
             suruklenen_sekme: None,
             gpu_ozet,
+            yer_imleri: DizinYerImleri::default(),
+            yer_imleri_acik: false,
+            yer_imleri_mesaj: None,
             yapistirma_onayi: None,
             ayarlar_acik: false,
             ayar_durum_mesaji: None,
@@ -296,7 +428,9 @@ impl UcbirimUygulamasi {
         }
         let analiz = yapistirma_analiz_et(&metin, self.ayar.cok_satirli_yapistirma_onayi);
         if analiz.onay_gerekli {
-            self.yapistirma_onayi = Some(analiz);
+            if let Some(bolme) = self.etkin_bolme() {
+                self.yapistirma_onayi = Some((bolme.id, analiz));
+            }
         } else {
             self.pty_yapistir(&metin);
         }
@@ -369,6 +503,76 @@ impl UcbirimUygulamasi {
                 self.ayarlar_acik = !self.ayarlar_acik;
                 self.ayar_durum_mesaji = None;
             }
+            Eylem::Hakkinda => self.hakkinda_acik = true,
+            Eylem::KabukDizelgesi => {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("kabuk-dizelgesi-ac"), true));
+                ctx.request_repaint();
+            }
+            Eylem::SonrakiBolme | Eylem::OncekiBolme => {
+                if let Some(sekme) = self.sekmeler.get_mut(self.etkin_sekme)
+                    && let Some(kok) = &sekme.kok
+                {
+                    let mut idler = Vec::new();
+                    kok.tum_id_ler(&mut idler);
+                    if let Some(i) = idler.iter().position(|id| *id == sekme.odakli_bolme) {
+                        let fark = if eylem == Eylem::SonrakiBolme {
+                            1
+                        } else {
+                            idler.len() - 1
+                        };
+                        sekme.odakli_bolme = idler[(i + fark) % idler.len()];
+                    }
+                }
+            }
+            Eylem::YenidenAdlandir => self
+                .sekme_eylemini_uygula(ctx, SekmeEylemi::YenidenAdlandirBaslat(self.etkin_sekme)),
+            Eylem::SekmeCogalt => {
+                self.sekme_eylemini_uygula(ctx, SekmeEylemi::Cogalt(self.etkin_sekme))
+            }
+            Eylem::SekmeKapat => {
+                self.sekme_eylemini_uygula(ctx, SekmeEylemi::Kapat(self.etkin_sekme))
+            }
+            Eylem::SagdakileriKapat => {
+                self.sekme_eylemini_uygula(ctx, SekmeEylemi::SagdakileriKapat(self.etkin_sekme))
+            }
+            Eylem::DigerleriniKapat => {
+                self.sekme_eylemini_uygula(ctx, SekmeEylemi::DigerleriniKapat(self.etkin_sekme))
+            }
+            Eylem::SekmeyiSolaTasi => {
+                if let Some(hedef) = self.etkin_sekme.checked_sub(1) {
+                    self.sekme_eylemini_uygula(ctx, SekmeEylemi::Tasi(self.etkin_sekme, hedef));
+                }
+            }
+            Eylem::SekmeyiSagaTasi => {
+                if let Some(hedef) = self.etkin_sekme.checked_add(1) {
+                    self.sekme_eylemini_uygula(ctx, SekmeEylemi::Tasi(self.etkin_sekme, hedef));
+                }
+            }
+            Eylem::TumunuSec => self.tuval_eylemini_uygula(ctx, TuvalEylemi::TumunuSec),
+            Eylem::EkraniTemizle => self.tuval_eylemini_uygula(ctx, TuvalEylemi::EkraniTemizle),
+            Eylem::DizinDegistir => {
+                self.tuval_eylemini_uygula(ctx, TuvalEylemi::CalismaDizininiDegistir)
+            }
+            Eylem::GezgindeAc => {
+                self.tuval_eylemini_uygula(ctx, TuvalEylemi::GezgindeAc(self.etkin_dizin()))
+            }
+            Eylem::DizinYoluKopyala => {
+                self.tuval_eylemini_uygula(ctx, TuvalEylemi::YoluPanoyaAl(self.etkin_dizin()))
+            }
+            Eylem::DizinYerImleri => self.yer_imlerini_ac(),
+            Eylem::DiziniYerImineEkle => {
+                if let Some(bolme) = self.etkin_bolme() {
+                    self.yer_imini_guncelle(bolme.calisma_dizini(), true);
+                }
+            }
+            Eylem::UstDizineGec => {
+                if let Some(b) = self.etkin_bolme()
+                    && let Some(ust) = b.calisma_dizini().parent()
+                {
+                    let yol = yolu_alintila(ust, b.kabuk_turu());
+                    b.yazi_gonder(format!("cd {yol}\r").into_bytes());
+                }
+            }
             Eylem::GecmisteAra => {
                 self.arama_acik = !self.arama_acik;
                 if !self.arama_acik {
@@ -417,13 +621,18 @@ impl UcbirimUygulamasi {
         }
     }
 
-    fn klavye_ve_pano_isle(&mut self, ctx: &Context) {
-        let modal_acik = self.yapistirma_onayi.is_some()
+    fn modal_acik_mi(&self) -> bool {
+        self.yapistirma_onayi.is_some()
+            || self.yer_imleri_acik
             || self.ayarlar_acik
             || self.palet_acik
             || self.hakkinda_acik
             || self.yeniden_adlandir_idx.is_some()
-            || self.arama_acik;
+            || self.arama_acik
+    }
+
+    fn klavye_ve_pano_isle(&mut self, ctx: &Context) {
+        let modal_acik = self.modal_acik_mi();
 
         // Pencere kapanınca metin kutusunun klavye odağı kalmasın; aksi hâlde
         // egui `Ctrl+B` gibi tuşları gizli TextEdit'e yutar ve uçbirim kısayolu çalışmaz.
@@ -435,52 +644,114 @@ impl UcbirimUygulamasi {
         }
         self.onceki_modal_acik = modal_acik;
 
-        if modal_acik {
+        if modal_acik || egui::Popup::is_any_open(ctx) {
             return;
         }
 
-        // 1. Önce çakışmayan uygulama kısayollarını tüket.
-        let mut tetiklenen = None;
-        for (eylem, birlesim) in self.ayar.kisayollar.eslesmeler() {
-            if ctx.input_mut(|i| i.consume_key(birlesim.mods, birlesim.tus)) {
-                tetiklenen = Some(eylem);
-                break;
+        let olaylar = ctx.input_mut(|i| {
+            let (klavye, diger): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut i.events).into_iter().partition(|o| {
+                    matches!(
+                        o,
+                        Event::Key { pressed: true, .. } | Event::Text(_) | Event::Paste(_)
+                    )
+                });
+            i.events = diger;
+            klavye
+        });
+        let kisayollar = self.ayar.kisayollar.eslesmeler();
+        let mut terminal = Vec::new();
+        for olay in olaylar {
+            match klavye_girdisi(olay, &kisayollar) {
+                KlavyeGirdisi::Terminal(olay) => terminal.push(olay),
+                KlavyeGirdisi::Yoksay => continue,
+                KlavyeGirdisi::Eylem(eylem) => {
+                    self.terminal_girdisi_gonder(&terminal);
+                    terminal.clear();
+                    self.eylemi_calistir(ctx, eylem);
+                    // Dizelge sonraki başlık çiziminde açılır; bu karenin geri kalanı PTY'ye gitmemeli.
+                    if eylem == Eylem::KabukDizelgesi || self.modal_acik_mi() {
+                        return;
+                    }
+                }
+                KlavyeGirdisi::Yapistir(metin) => {
+                    self.terminal_girdisi_gonder(&terminal);
+                    terminal.clear();
+                    self.yapistir_istegi(metin);
+                    if self.modal_acik_mi() {
+                        return;
+                    }
+                }
             }
         }
-        if let Some(e) = tetiklenen {
-            self.eylemi_calistir(ctx, e);
+        self.terminal_girdisi_gonder(&terminal);
+    }
+
+    fn terminal_girdisi_gonder(&mut self, olaylar: &[Event]) {
+        if olaylar.is_empty() {
             return;
         }
-
-        // 2. Pano yapıştırma olayını yakala (güvenli çok satırlı onay dahil).
-        let yapistirilan: Option<String> = ctx.input_mut(|i| {
-            let mut bulunan = None;
-            i.events.retain(|e| {
-                if let Event::Paste(metin) = e {
-                    bulunan = Some(metin.clone());
-                    false
-                } else {
-                    true
-                }
-            });
-            bulunan
-        });
-        if let Some(metin) = yapistirilan {
-            self.yapistir_istegi(metin);
-            return;
-        }
-
-        // 3. Kalan tuş/metin olaylarını etkin PTY'ye gönder (`Ctrl+C`, `Ctrl+W`, `Ctrl+R` vb.).
-        let olaylar = ctx.input(|i| i.events.clone());
         let modlar = self
             .etkin_bolme()
             .map_or(TermMode::NONE, |b| *b.term.lock().mode());
-        let baytlar = olaylari_vt_yap(&olaylar, modlar);
+        let baytlar = olaylari_vt_yap(olaylar, modlar);
         if !baytlar.is_empty()
             && let Some(b) = self.etkin_bolme_mut()
         {
             b.yazi_gonder(baytlar);
             self.imlec.sifirla();
+        }
+    }
+
+    fn yer_imlerini_ac(&mut self) {
+        self.yer_imleri_acik = true;
+        self.yer_imleri_mesaj = match DizinYerImleri::yukle() {
+            Ok(liste) => {
+                self.yer_imleri = liste;
+                None
+            }
+            Err(e) => Some(format!("Yer imleri okunamadı: {e}")),
+        };
+    }
+
+    fn yer_imini_guncelle(&mut self, dizin: PathBuf, ekle: bool) {
+        self.yer_imlerini_ac();
+        if ekle && (!dizin.is_absolute() || !dizin.is_dir()) {
+            self.yer_imleri_mesaj =
+                Some(format!("Erişilebilir bir dizin değil: {}", dizin.display()));
+            return;
+        }
+        self.yer_imleri_mesaj = match DizinYerImleri::guncelle(&dizin, ekle) {
+            Ok(liste) => {
+                self.yer_imleri = liste;
+                Some(
+                    if ekle {
+                        "Dizin kayıtlı."
+                    } else {
+                        "Yer imi kaldırıldı."
+                    }
+                    .into(),
+                )
+            }
+            Err(e) => Some(format!("Yer imleri kaydedilemedi: {e}")),
+        };
+    }
+
+    fn yer_iminde_sekme_ac(&mut self, ctx: &Context, dizin: PathBuf) {
+        if !dizin.is_absolute() || !dizin.is_dir() {
+            self.yer_imleri_mesaj = Some(format!("Dizine erişilemiyor: {}", dizin.display()));
+            return;
+        }
+        let mut profil = self.varsayilan_profil();
+        // Yer imi, kabuk profilindeki varsayılan başlangıç dizininden önceliklidir.
+        profil.baslangic_dizini = None;
+        let onceki = self.sekmeler.len();
+        let etiket = dizin.display().to_string();
+        self.yeni_sekme_ac(ctx, profil, dizin);
+        if self.sekmeler.len() > onceki {
+            self.yer_imleri_acik = false;
+        } else {
+            self.yer_imleri_mesaj = Some(format!("Bu dizinde oturum başlatılamadı: {etiket}"));
         }
     }
 
@@ -522,6 +793,8 @@ impl UcbirimUygulamasi {
             TuvalEylemi::YoluPanoyaAl(dizin) => {
                 ctx.copy_text(dizin.to_string_lossy().into_owned());
             }
+            TuvalEylemi::DizinYerImleriniAc => self.yer_imlerini_ac(),
+            TuvalEylemi::DiziniYerImineEkle(dizin) => self.yer_imini_guncelle(dizin, true),
         }
     }
 
@@ -578,7 +851,7 @@ impl UcbirimUygulamasi {
             }
             SekmeEylemi::AyarlarAc => self.eylemi_calistir(ctx, Eylem::Ayarlar),
             SekmeEylemi::BuyrukPaletiAc => self.eylemi_calistir(ctx, Eylem::BuyrukPaleti),
-            SekmeEylemi::HakkindaAc => self.hakkinda_acik = true,
+            SekmeEylemi::HakkindaAc => self.eylemi_calistir(ctx, Eylem::Hakkinda),
             _ => {}
         }
     }
@@ -606,6 +879,9 @@ impl UcbirimUygulamasi {
             return;
         }
         let mut kapansin = false;
+        let arama_onceki = ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Enter));
+        let arama_sonraki =
+            !arama_onceki && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
         Window::new("Geçmişte Ara")
             .title_bar(false)
             .collapsible(false)
@@ -645,13 +921,23 @@ impl UcbirimUygulamasi {
                     };
                     ui.label(RichText::new(goster).size(11.5).color(palet.soluk));
 
-                    if ui.small_button("↑").clicked() {
+                    if ui
+                        .small_button("↑")
+                        .on_hover_text("Önceki eşleşme (Shift+Enter)")
+                        .clicked()
+                        || arama_onceki
+                    {
                         self.arama_git(false);
                     }
-                    if ui.small_button("↓").clicked() {
+                    if ui
+                        .small_button("↓")
+                        .on_hover_text("Sonraki eşleşme (Enter)")
+                        .clicked()
+                        || arama_sonraki
+                    {
                         self.arama_git(true);
                     }
-                    if kapatma_boncugu(ui, "gecmis-arama-kapat", "Aramayı kapat").clicked()
+                    if kapatma_boncugu(ui, "gecmis-arama-kapat", "Aramayı kapat (Esc)").clicked()
                         || ui.input(|i| i.key_pressed(Key::Escape))
                     {
                         kapansin = true;
@@ -722,6 +1008,8 @@ impl KilimUygulama for UcbirimUygulamasi {
             &palet,
             denetim,
             &mut self.suruklenen_sekme,
+            &self.ayar.kisayollar,
+            self.ayar.morpheus_basliklar,
         ) {
             let ctx = ui.ctx().clone();
             self.sekme_eylemini_uygula(&ctx, eylem);
@@ -765,7 +1053,14 @@ impl KilimUygulama for UcbirimUygulamasi {
         }
 
         // Yardımcı pencereler
-        if let Some(analiz) = self.yapistirma_onayi.clone()
+        if let Some((id, _)) = &self.yapistirma_onayi
+            && !self
+                .etkin_bolme()
+                .is_some_and(|bolme| bolme.id == *id && !bolme.cikti_mi())
+        {
+            self.yapistirma_onayi = None;
+        }
+        if let Some((_, analiz)) = self.yapistirma_onayi.clone()
             && let Some(karar) = yapistirma_onayi_ciz(&ctx, &analiz, &palet)
         {
             self.yapistirma_onayi = None;
@@ -777,8 +1072,13 @@ impl KilimUygulama for UcbirimUygulamasi {
         }
 
         if self.palet_acik
-            && let Some(secim) =
-                buyruk_paleti_ciz(&ctx, &mut self.palet_sorgu, &self.profiller, &palet)
+            && let Some(secim) = buyruk_paleti_ciz(
+                &ctx,
+                &mut self.palet_sorgu,
+                &self.profiller,
+                &palet,
+                &self.ayar.kisayollar,
+            )
         {
             self.palet_acik = false;
             match secim {
@@ -787,14 +1087,27 @@ impl KilimUygulama for UcbirimUygulamasi {
                     let dizin = self.etkin_dizin();
                     self.yeni_sekme_ac(&ctx, p, dizin);
                 }
-                PaletSecimi::YenidenAdlandir => {
-                    if self.etkin_sekme < self.sekmeler.len() {
-                        self.yeniden_adlandir_tampon =
-                            self.sekmeler[self.etkin_sekme].gorunen_baslik();
-                        self.yeniden_adlandir_idx = Some(self.etkin_sekme);
+
+                PaletSecimi::Kapat => {}
+            }
+        }
+
+        if self.yer_imleri_acik
+            && let Some(secim) = dizin_yer_imleri_ciz(
+                &ctx,
+                &mut self.yer_imleri_acik,
+                &self.yer_imleri.dizinler,
+                self.yer_imleri_mesaj.as_deref(),
+            )
+        {
+            match secim {
+                YerImiSecimi::DizinSec => {
+                    if let Some(dizin) = rfd::FileDialog::new().pick_folder() {
+                        self.yer_imini_guncelle(dizin, true);
                     }
                 }
-                PaletSecimi::Kapat => {}
+                YerImiSecimi::Kaldir(dizin) => self.yer_imini_guncelle(dizin, false),
+                YerImiSecimi::Ac(dizin) => self.yer_iminde_sekme_ac(&ctx, dizin),
             }
         }
 

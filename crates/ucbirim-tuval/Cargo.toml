@@ -7,6 +7,7 @@ description = "Piksel-hizalı (%125 DPI uyumlu) wgpu/egui uçbirim tuvali, kutu-
 
 [dependencies]
 egui.workspace = true
+read-fonts = "0.41"
 kilim-pencere = { path = "../kilim-pencere" }
 kilim-tema.workspace = true
 ucbirim-ayar = { path = "../ucbirim-ayar" }

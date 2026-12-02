@@ -9,7 +9,7 @@ use kilim_pencere::{Agirlik, TasarimPaleti, kart, zengin_metin};
 use kilim_tema::{
     PencereDugmesi, Rol, RolVer, TemaTercihi, dugme, karsitlik_ayarla, pencere_dugmesi,
 };
-use ucbirim_ayar::{Ayarlar, Eylem, GpuArkaUcSecimi, SekmeKenarlikRengi};
+use ucbirim_ayar::{Ayarlar, Eylem, GpuArkaUcSecimi, KisayolAyarlari, SekmeKenarlikRengi};
 use ucbirim_cekirdek::{KabukProfili, YapistirmaAnalizi};
 use ucbirim_tuval::UcbirimRenkleri;
 
@@ -52,6 +52,7 @@ fn pencere_basligi(
             let _ = kilim_tema::boncuk_dugme(ui, kimlik, "", 20.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 kapatma_boncugu(ui, id, etiket).clicked()
+                    || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
             })
             .inner
         },
@@ -112,7 +113,10 @@ pub fn yapistirma_onayi_ciz(
                 });
 
             ui.horizontal(|ui| {
-                if ui.add(dugme(ui, Rol::DugmeIkincil, "İptal")).clicked()
+                if ui
+                    .add(dugme(ui, Rol::DugmeIkincil, "İptal"))
+                    .on_hover_text("İptal (Esc)")
+                    .clicked()
                     || ui.input(|i| i.key_pressed(Key::Escape))
                 {
                     karar = Some(YapistirmaKarari::Iptal);
@@ -120,13 +124,17 @@ pub fn yapistirma_onayi_ciz(
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui
                         .add(dugme(ui, Rol::DugmeBirincil, "Olduğu Gibi Yapıştır"))
+                        .on_hover_text("Olduğu Gibi Yapıştır (Ctrl+Enter)")
                         .clicked()
+                        || ui.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Enter))
                     {
                         karar = Some(YapistirmaKarari::OlduguGibi(analiz.onizleme.clone()));
                     }
                     if ui
                         .add(dugme(ui, Rol::DugmeIkincil, "Tek Satır Olarak Yapıştır"))
+                        .on_hover_text("Tek Satır Olarak Yapıştır (Alt+T)")
                         .clicked()
+                        || ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::T))
                     {
                         karar = Some(YapistirmaKarari::TekSatir(analiz.tek_satir_hali.clone()));
                     }
@@ -140,15 +148,7 @@ pub fn yapistirma_onayi_ciz(
 pub enum PaletSecimi {
     Eylem(Eylem),
     Kabuk(KabukProfili),
-    YenidenAdlandir,
     Kapat,
-}
-
-/// Palet satırı üretir: (görünen ad, kısayol, eylem) üçlüsü.
-macro_rules! eylem_satiri {
-    ($ad:expr, $kisayol:expr, $eylem:expr) => {
-        ($ad.into(), $kisayol, PaletSecimi::Eylem($eylem))
-    };
 }
 
 /// `Ctrl+Shift+P` Buyruk Paleti.
@@ -157,6 +157,7 @@ pub fn buyruk_paleti_ciz(
     sorgu: &mut String,
     profiller: &[KabukProfili],
     palet: &TasarimPaleti,
+    kisayollar: &KisayolAyarlari,
 ) -> Option<PaletSecimi> {
     let mut secim = None;
 
@@ -171,7 +172,7 @@ pub fn buyruk_paleti_ciz(
                 ui,
                 kilim_tema::Boncuk::Lapis,
                 "buyruk-palet-kapat",
-                "Buyruk paletini kapat",
+                "Buyruk paletini kapat (Esc)",
             ) {
                 secim = Some(PaletSecimi::Kapat);
                 return;
@@ -189,55 +190,70 @@ pub fn buyruk_paleti_ciz(
             }
 
             let aranan = sorgu.trim().to_ascii_lowercase();
-            let mut adaylar: Vec<(String, &'static str, PaletSecimi)> = vec![
-                eylem_satiri!("Yeni Sekme (Varsayılan)", "Ctrl+Shift+T", Eylem::YeniSekme),
-                eylem_satiri!(
-                    "Sekmeyi veya Bölmeyi Kapat",
-                    "Ctrl+Shift+W",
-                    Eylem::SekmeVeyaBolmeKapat
-                ),
-                eylem_satiri!(
-                    "Dizin Seçerek Yeni Sekme Aç",
-                    "Ctrl+Shift+O",
-                    Eylem::DizinSecerekYeniSekme
-                ),
-                eylem_satiri!("Yatay Böl", "Alt+Shift+-", Eylem::YatayBol),
-                eylem_satiri!("Dikey Böl", "Alt+Shift++", Eylem::DikeyBol),
-                eylem_satiri!("Akıllı Böl", "Alt+Shift+D", Eylem::AkilliBol),
-                (
-                    "Etkin Sekmeyi Yeniden Adlandır".into(),
-                    "",
-                    PaletSecimi::YenidenAdlandir,
-                ),
-                eylem_satiri!("Kopyala", "Ctrl+Shift+C", Eylem::Kopyala),
-                eylem_satiri!("Yapıştır", "Ctrl+Shift+V / Shift+Insert", Eylem::Yapistir),
-                eylem_satiri!("Geçmişte Ara", "Ctrl+Shift+F", Eylem::GecmisteAra),
-                eylem_satiri!(
-                    "Geçmişte Geriye Ara",
-                    "Ctrl+Shift+B",
-                    Eylem::GecmisteGeriAra
-                ),
-                eylem_satiri!("Ayarlar", "Ctrl+,", Eylem::Ayarlar),
-                eylem_satiri!("Yazıyı Büyüt", "Ctrl+=/Ctrl++", Eylem::YaziBuyut),
-                eylem_satiri!("Yazıyı Küçült", "Ctrl+-", Eylem::YaziKucult),
-                eylem_satiri!("Yazı Boyutunu Sıfırla", "Ctrl+0", Eylem::YaziSifirla),
+            let satir = |ad: &str, e| (ad.to_owned(), kisayollar.etiket(e), PaletSecimi::Eylem(e));
+            let mut adaylar = vec![
+                satir("Yeni Sekme (Varsayılan)", Eylem::YeniSekme),
+                satir("Sekmeyi veya Bölmeyi Kapat", Eylem::SekmeVeyaBolmeKapat),
+                satir("Dizin Seçerek Yeni Sekme Aç", Eylem::DizinSecerekYeniSekme),
+                satir("Yatay Böl", Eylem::YatayBol),
+                satir("Dikey Böl", Eylem::DikeyBol),
+                satir("Akıllı Böl", Eylem::AkilliBol),
+                satir("Etkin Sekmeyi Yeniden Adlandır", Eylem::YenidenAdlandir),
+                satir("Etkin Sekmeyi Çoğalt", Eylem::SekmeCogalt),
+                satir("Etkin Sekmeyi Kapat", Eylem::SekmeKapat),
+                satir("Sağdaki Sekmeleri Kapat", Eylem::SagdakileriKapat),
+                satir("Diğer Sekmeleri Kapat", Eylem::DigerleriniKapat),
+                satir("Sekmeyi Sola Taşı", Eylem::SekmeyiSolaTasi),
+                satir("Sekmeyi Sağa Taşı", Eylem::SekmeyiSagaTasi),
+                satir("Önceki Sekme", Eylem::OncekiSekme),
+                satir("Sonraki Sekme", Eylem::SonrakiSekme),
+                satir("Sonraki Bölme", Eylem::SonrakiBolme),
+                satir("Önceki Bölme", Eylem::OncekiBolme),
+                satir("Tümünü Seç", Eylem::TumunuSec),
+                satir("Ekranı Temizle", Eylem::EkraniTemizle),
+                satir("Çalışma Dizinini Değiştir", Eylem::DizinDegistir),
+                satir("Üst Dizine Geç", Eylem::UstDizineGec),
+                satir("Dizin Yolunu Kopyala", Eylem::DizinYoluKopyala),
+                satir("Dizin Yer İmleri", Eylem::DizinYerImleri),
+                satir("Bu Dizini Yer İmlerine Kaydet", Eylem::DiziniYerImineEkle),
+                satir("Dizini Windows Gezgini’nde Aç", Eylem::GezgindeAc),
+                satir("Kopyala", Eylem::Kopyala),
+                satir("Yapıştır", Eylem::Yapistir),
+                satir("Geçmişte Ara", Eylem::GecmisteAra),
+                satir("Geçmişte Geriye Ara", Eylem::GecmisteGeriAra),
+                satir("Ayarlar", Eylem::Ayarlar),
+                satir("Hakkında", Eylem::Hakkinda),
+                satir("Yazıyı Büyüt", Eylem::YaziBuyut),
+                satir("Yazıyı Küçült", Eylem::YaziKucult),
+                satir("Yazı Boyutunu Sıfırla", Eylem::YaziSifirla),
             ];
-            for p in profiller {
+            for (idx, p) in profiller.iter().enumerate() {
                 adaylar.push((
                     format!("Yeni Kabuk: {}", p.ad),
-                    "",
+                    if idx < 9 {
+                        kisayollar.etiket(Eylem::KabukAc(idx as u8 + 1))
+                    } else {
+                        String::new()
+                    },
                     PaletSecimi::Kabuk(p.clone()),
                 ));
             }
 
             ui.add_space(6.0);
+            adaylar.retain(|(ad, _, _)| {
+                aranan.is_empty() || ad.to_ascii_lowercase().contains(&aranan)
+            });
+            let enter =
+                !aranan.is_empty() && adaylar.len() == 1 && ui.input(|i| i.key_pressed(Key::Enter));
             ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
                 for (ad, kisayol, e) in adaylar {
-                    if !aranan.is_empty() && !ad.to_ascii_lowercase().contains(&aranan) {
-                        continue;
-                    }
                     let satir = ui.horizontal(|ui| {
                         let b = ui.selectable_label(false, ad);
+                        let b = if kisayol.is_empty() {
+                            b
+                        } else {
+                            b.on_hover_text(&kisayol)
+                        };
                         if !kisayol.is_empty() {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(zengin_metin(kisayol, 11.5, Agirlik::Normal, palet.soluk));
@@ -245,13 +261,84 @@ pub fn buyruk_paleti_ciz(
                         }
                         b
                     });
-                    if satir.inner.clicked() {
+                    if satir.inner.clicked() || enter {
                         secim = Some(e);
                     }
                 }
             });
         });
 
+    secim
+}
+
+pub(crate) enum YerImiSecimi {
+    DizinSec,
+    Ac(std::path::PathBuf),
+    Kaldir(std::path::PathBuf),
+}
+
+pub(crate) fn dizin_yer_imleri_ciz(
+    ctx: &Context,
+    acik: &mut bool,
+    dizinler: &[std::path::PathBuf],
+    mesaj: Option<&str>,
+) -> Option<YerImiSecimi> {
+    let mut secim = None;
+    Window::new("Dizin Yer İmleri")
+        .collapsible(false)
+        .default_width(460.0)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .rol(Rol::Pencere)
+        .show(ctx, |ui| {
+            if pencere_basligi(
+                ui,
+                kilim_tema::Boncuk::Kehribar,
+                "yer-imleri-kapat",
+                "Yer imlerini kapat (Esc)",
+            ) {
+                *acik = false;
+                return;
+            }
+            ui.label("Bir dizin seçtiğinde varsayılan kabuk yeni sekmede açılır.");
+            if ui
+                .button("Klasör Seç ve Kaydet…")
+                .on_hover_text("Tab ile odaklan, Enter ile seç")
+                .clicked()
+            {
+                secim = Some(YerImiSecimi::DizinSec);
+            }
+            if let Some(mesaj) = mesaj {
+                ui.label(mesaj);
+            }
+            if dizinler.is_empty() {
+                ui.label("Henüz kayıtlı dizin yok.");
+            }
+            ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                for dizin in dizinler {
+                    ui.horizontal(|ui| {
+                        let ad = dizin
+                            .file_name()
+                            .unwrap_or(dizin.as_os_str())
+                            .to_string_lossy();
+                        let yol = dizin.display().to_string();
+                        if ui
+                            .button(format!("{ad} — {yol}"))
+                            .on_hover_text("Yeni sekmede aç — Tab, ardından Enter")
+                            .clicked()
+                        {
+                            secim = Some(YerImiSecimi::Ac(dizin.clone()));
+                        }
+                        if ui
+                            .small_button("Kaldır")
+                            .on_hover_text(format!("Yer imini kaldır: {yol} — Tab, ardından Enter"))
+                            .clicked()
+                        {
+                            secim = Some(YerImiSecimi::Kaldir(dizin.clone()));
+                        }
+                    });
+                }
+            });
+        });
     secim
 }
 
@@ -276,7 +363,7 @@ pub fn ayarlar_penceresi_ciz(
                 ui,
                 kilim_tema::Boncuk::Telkari,
                 "ayarlar-kapat",
-                "Ayarları kapat",
+                "Ayarları kapat (Esc)",
             ) {
                 *acik = false;
                 return;
@@ -334,6 +421,14 @@ pub fn ayarlar_penceresi_ciz(
                         ui.label("Yazı tipi:");
                         degisti |= ui.text_edit_singleline(&mut ayar.yazi_tipi).changed();
                     });
+                    if ui.fonts(|f| f.families().contains(&ucbirim_tuval::morpheus_ailesi())) {
+                        degisti |= kilim_tema::kutu(ui, &mut ayar.morpheus_basliklar, "Sekme başlıklarında Morpheus Türkçe")
+                            .on_hover_text("Yalnız sekme başlıklarını değiştirir; terminal ızgarası aynı kalır.")
+                            .changed();
+                    } else {
+                        ui.label("Morpheus Türkçe (yerel): fontlar/MORPHEUS-TR.ttf dosyasını ekleyip yeniden başlatın.")
+                            .on_hover_text("Klasör, ucbirim.toml dosyasının yanındadır. Font uygulamayla dağıtılmaz.");
+                    }
                     ui.horizontal(|ui| {
                         ui.label("Boyut:");
                         degisti |= ui
@@ -499,11 +594,50 @@ pub fn ayarlar_penceresi_ciz(
                     ));
                 });
 
+                if degisti {
+                    *durum_mesaji = None;
+                }
                 ui.horizontal(|ui| {
-                    if ui
-                        .add(dugme(ui, Rol::DugmeBirincil, "Ayarları Kaydet"))
-                        .clicked()
-                    {
+                    let (alan, dugme) =
+                        ui.allocate_exact_size(vec2(168.0, 30.0), egui::Sense::click());
+                    dugme.widget_info(|| {
+                        WidgetInfo::labeled(Role::Button, ui.is_enabled(), "Ayarları Kaydet")
+                    });
+                    let dugme = dugme.on_hover_text("Ayarları Kaydet (Ctrl+S)");
+                    let basili = dugme.is_pointer_button_down_on();
+                    let gorsel = ui.style().interact(&dugme);
+                    let taban = alan.shrink(1.0);
+                    ui.painter().rect_filled(taban, 4.0, palet.murekkep);
+                    let yuz = taban
+                        .with_max_y(taban.max.y - 3.0)
+                        .translate(vec2(0.0, if basili { 3.0 } else { 0.0 }));
+                    ui.painter().rect_filled(yuz, 4.0, gorsel.bg_fill);
+                    let iplik = egui::Stroke::new(1.2, gorsel.text_color());
+                    let o = yuz.left_center() + vec2(15.0, 0.0);
+                    // Ağ iğnesinin iki ucu ve ortadaki iplik dili.
+                    ui.painter().add(egui::Shape::closed_line(
+                        vec![
+                            o + vec2(-8.0, 0.0),
+                            o + vec2(-4.0, -3.0),
+                            o + vec2(5.0, -3.0),
+                            o + vec2(8.0, 0.0),
+                            o + vec2(5.0, 3.0),
+                            o + vec2(-4.0, 3.0),
+                        ],
+                        iplik,
+                    ));
+                    ui.painter()
+                        .line_segment([o + vec2(-5.0, 0.0), o + vec2(4.0, 0.0)], iplik);
+                    ui.painter().text(
+                        yuz.center() + vec2(8.0, 0.0),
+                        egui::Align2::CENTER_CENTER,
+                        "Ayarları Kaydet",
+                        egui::FontId::proportional(14.0),
+                        gorsel.text_color(),
+                    );
+                    let klavye = ui
+                        .input_mut(|i| i.count_and_consume_key(egui::Modifiers::CTRL, Key::S) > 0);
+                    if dugme.clicked() || klavye {
                         *durum_mesaji = Some(match ayar.kaydet() {
                             Ok(()) => "Ayarlar ucbirim.toml dosyasına kaydedildi.".into(),
                             Err(e) => format!("Kaydedilemedi: {e}"),
@@ -544,7 +678,7 @@ pub fn hakkinda_penceresi_ciz(
                 ui,
                 kilim_tema::Boncuk::Sirma,
                 "hakkinda-kapat",
-                "Hakkında penceresini kapat",
+                "Hakkında penceresini kapat (Esc)",
             ) {
                 *acik = false;
                 return;
@@ -592,12 +726,18 @@ pub fn yeniden_adlandir_penceresi_ciz(
             r.request_focus();
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.add(dugme(ui, Rol::DugmeIkincil, "İptal")).clicked()
+                if ui
+                    .add(dugme(ui, Rol::DugmeIkincil, "İptal"))
+                    .on_hover_text("İptal (Esc)")
+                    .clicked()
                     || ui.input(|i| i.key_pressed(Key::Escape))
                 {
                     sonuc = Some(None);
                 }
-                if ui.add(dugme(ui, Rol::DugmeBirincil, "Uygula")).clicked()
+                if ui
+                    .add(dugme(ui, Rol::DugmeBirincil, "Uygula"))
+                    .on_hover_text("Uygula (Enter)")
+                    .clicked()
                     || ui.input(|i| i.key_pressed(Key::Enter))
                 {
                     sonuc = Some(Some(ad_tamponu.clone()));

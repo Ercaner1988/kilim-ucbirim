@@ -3160,6 +3160,7 @@ dependencies = [
  "egui",
  "kilim-pencere",
  "kilim-tema",
+ "read-fonts",
  "ucbirim-ayar",
  "ucbirim-cekirdek",
 ]

@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilim Uçbirim — Etkileşimli Mimari</title>
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg-page: #0d1117;
+    --text-page: #e6edf3;
+    --panel-bg: rgba(22, 27, 34, 0.85);
+    --border-color: #30363d;
+    --accent: #22d3ee;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg-page: #f6f8fa;
+      --text-page: #1f2328;
+      --panel-bg: rgba(255, 255, 255, 0.85);
+      --border-color: #d0d7de;
+      --accent: #0284c7;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--bg-page);
+    color: var(--text-page);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  #viewer-container {
+    width: 100%;
+    height: 100%;
+    position: relative;
+    cursor: grab;
+    overflow: hidden;
+  }
+  #viewer-container:active { cursor: grabbing; }
+  #viewport {
+    transform-origin: 0 0;
+    position: absolute;
+    top: 0;
+    left: 0;
+    will-change: transform;
+  }
+  #viewport > svg {
+    display: block;
+    user-select: none;
+  }
+  .hud-panel {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    z-index: 100;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    background: var(--panel-bg);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 6px 12px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  }
+  .hud-btn {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-page);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .hud-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: var(--accent);
+  }
+  .search-box {
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid var(--border-color);
+    color: var(--text-page);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    outline: none;
+    width: 180px;
+  }
+  .search-box:focus {
+    border-color: var(--accent);
+  }
+  .dimmed {
+    opacity: 0.15 !important;
+    filter: grayscale(0.8);
+    transition: opacity 0.2s ease, filter 0.2s ease;
+  }
+  .highlighted {
+    filter: drop-shadow(0 0 10px var(--accent)) !important;
+    opacity: 1 !important;
+  }
+</style>
+</head>
+<body>
+<div id="viewer-container">
+  <div class="hud-panel">
+    <input type="text" id="search-input" class="search-box" placeholder="Ara / Filter..." />
+    <button class="hud-btn" id="btn-zoom-in" title="Yakınlaştır">+</button>
+    <button class="hud-btn" id="btn-zoom-out" title="Uzaklaştır">-</button>
+    <button class="hud-btn" id="btn-fit" title="Sığdır (Reset)">Sığdır</button>
+  </div>
+  <div id="viewport">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 14 864 616" width="864" height="616" role="img" data-preset="editorial" data-theme="auto">
+
+<title>Kilim Uçbirim — Etkileşimli Mimari</title>
+<desc>Kilim Uçbirim — Etkileşimli Mimari · 9 bileşen · 16 bağlantı</desc>
+<style>
+svg{--bg:#181611;--grid:#39342a;--text:#f4eddf;--muted:#b9ae9b;--dim:#776e60;--faint:#9d917e;--mask:#231f18;--panel:rgba(35,31,24,0.961);--lane-stroke:#726957;--arrow:#948978;--arrow-emphasis:#dd6b3d;--region-fill:rgba(170,119,49,0.078);--region-stroke:#d8ad68;--frontend-fill:rgba(43,133,142,0.161);--frontend-stroke:#7fc6c7;--backend-fill:rgba(63,132,92,0.161);--backend-stroke:#8fc29e;--database-fill:rgba(117,91,141,0.169);--database-stroke:#c0a4d0;--cloud-fill:rgba(170,119,49,0.161);--cloud-stroke:#d8ad68;--security-fill:rgba(157,69,65,0.169);--security-stroke:#df9085;--messagebus-fill:rgba(174,79,42,0.161);--messagebus-stroke:#df946f;--external-fill:rgba(126,115,96,0.18);--external-stroke:#b8ad99;--e-default:#948978;--l-default:#b9ae9b;--e-emphasis:#dd6b3d;--l-emphasis:#8fc29e;--e-security:#df9085;--l-security:#df9085;--e-dashed:#c0a4d0;--l-dashed:#df946f;--e-dotted:#948978;--l-dotted:#b9ae9b;background:var(--bg);font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace}
+svg[data-theme="light"]{--bg:#f2eee5;--grid:#d8d0c2;--text:#242018;--muted:#6f6658;--dim:#a09788;--faint:#817767;--mask:#fbf8f1;--panel:rgba(251,248,241,0.969);--lane-stroke:#b8aa94;--arrow:#8a806f;--arrow-emphasis:#bb4c23;--region-fill:rgba(157,103,31,0.047);--region-stroke:#9a671f;--frontend-fill:rgba(31,117,126,0.09);--frontend-stroke:#287e84;--backend-fill:rgba(42,119,75,0.09);--backend-stroke:#397b53;--database-fill:rgba(105,75,130,0.09);--database-stroke:#765d86;--cloud-fill:rgba(157,103,31,0.102);--cloud-stroke:#9a671f;--security-fill:rgba(153,58,52,0.09);--security-stroke:#9e463f;--messagebus-fill:rgba(182,70,27,0.09);--messagebus-stroke:#ad4b25;--external-fill:rgba(101,91,75,0.09);--external-stroke:#746b5e;--e-default:#8a806f;--l-default:#6f6658;--e-emphasis:#bb4c23;--l-emphasis:#397b53;--e-security:#9e463f;--l-security:#9e463f;--e-dashed:#765d86;--l-dashed:#ad4b25;--e-dotted:#8a806f;--l-dotted:#6f6658;}
+@media (prefers-color-scheme:light){svg:not([data-theme="dark"]):not([data-theme="light"]){--bg:#f2eee5;--grid:#d8d0c2;--text:#242018;--muted:#6f6658;--dim:#a09788;--faint:#817767;--mask:#fbf8f1;--panel:rgba(251,248,241,0.969);--lane-stroke:#b8aa94;--arrow:#8a806f;--arrow-emphasis:#bb4c23;--region-fill:rgba(157,103,31,0.047);--region-stroke:#9a671f;--frontend-fill:rgba(31,117,126,0.09);--frontend-stroke:#287e84;--backend-fill:rgba(42,119,75,0.09);--backend-stroke:#397b53;--database-fill:rgba(105,75,130,0.09);--database-stroke:#765d86;--cloud-fill:rgba(157,103,31,0.102);--cloud-stroke:#9a671f;--security-fill:rgba(153,58,52,0.09);--security-stroke:#9e463f;--messagebus-fill:rgba(182,70,27,0.09);--messagebus-stroke:#ad4b25;--external-fill:rgba(101,91,75,0.09);--external-stroke:#746b5e;--e-default:#8a806f;--l-default:#6f6658;--e-emphasis:#bb4c23;--l-emphasis:#397b53;--e-security:#9e463f;--l-security:#9e463f;--e-dashed:#765d86;--l-dashed:#ad4b25;--e-dotted:#8a806f;--l-dotted:#6f6658;}}
+.bg{fill:var(--bg)}
+.grid-line{fill:none;stroke:var(--grid);stroke-width:.5;opacity:0.48;stroke-dasharray:1 4}
+.mask{fill:var(--mask)}
+.region-frame{fill:var(--region-fill);stroke:var(--region-stroke);stroke-width:1;stroke-dasharray:9 4}
+.t-primary{fill:var(--text)}.t-muted{fill:var(--muted)}.t-dim{fill:var(--dim)}.t-region{fill:var(--region-stroke);font-weight:600}
+.t-title{fill:var(--text);font-weight:700;font-family:Georgia, 'Times New Roman', serif}
+.c-frontend{fill:var(--frontend-fill);stroke:var(--frontend-stroke);stroke-width:1.5}.i-frontend{color:var(--frontend-stroke)}.sw-frontend{fill:var(--frontend-fill);stroke:var(--frontend-stroke);stroke-width:1}
+.c-backend{fill:var(--backend-fill);stroke:var(--backend-stroke);stroke-width:1.5}.i-backend{color:var(--backend-stroke)}.sw-backend{fill:var(--backend-fill);stroke:var(--backend-stroke);stroke-width:1}
+.c-database{fill:var(--database-fill);stroke:var(--database-stroke);stroke-width:1.5}.i-database{color:var(--database-stroke)}.sw-database{fill:var(--database-fill);stroke:var(--database-stroke);stroke-width:1}
+.c-cloud{fill:var(--cloud-fill);stroke:var(--cloud-stroke);stroke-width:1.5}.i-cloud{color:var(--cloud-stroke)}.sw-cloud{fill:var(--cloud-fill);stroke:var(--cloud-stroke);stroke-width:1}
+.c-security{fill:var(--security-fill);stroke:var(--security-stroke);stroke-width:1.5}.i-security{color:var(--security-stroke)}.sw-security{fill:var(--security-fill);stroke:var(--security-stroke);stroke-width:1}
+.c-messagebus{fill:var(--messagebus-fill);stroke:var(--messagebus-stroke);stroke-width:1.5}.i-messagebus{color:var(--messagebus-stroke)}.sw-messagebus{fill:var(--messagebus-fill);stroke:var(--messagebus-stroke);stroke-width:1}
+.c-external{fill:var(--external-fill);stroke:var(--external-stroke);stroke-width:1.5}.i-external{color:var(--external-stroke)}.sw-external{fill:var(--external-fill);stroke:var(--external-stroke);stroke-width:1}
+.sigil{fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;opacity:.76}.tag{fill:currentColor}
+.a-default{fill:none;stroke:var(--e-default);stroke-width:1.5;stroke-linecap:butt}.m-default{fill:var(--e-default)}.l-default{fill:var(--l-default)}
+.a-emphasis{fill:none;stroke:var(--e-emphasis);stroke-width:1.8;stroke-linecap:butt}.m-emphasis{fill:var(--e-emphasis)}.l-emphasis{fill:var(--l-emphasis)}
+.a-security{fill:none;stroke:var(--e-security);stroke-width:1.5;stroke-dasharray:5 5;stroke-linecap:butt}.m-security{fill:var(--e-security)}.l-security{fill:var(--l-security)}
+.a-dashed{fill:none;stroke:var(--e-dashed);stroke-width:1.5;stroke-dasharray:4 4;stroke-linecap:butt}.m-dashed{fill:var(--e-dashed)}.l-dashed{fill:var(--l-dashed)}
+.a-dotted{fill:none;stroke:var(--e-dotted);stroke-width:1.4;stroke-dasharray:1.5 4;stroke-linecap:butt}.m-dotted{fill:var(--e-dotted)}.l-dotted{fill:var(--l-dotted)}
+.s-added{fill:rgba(34,197,94,.14);stroke:#22c55e;stroke-width:1.8}.a-st-added{fill:none;stroke:#22c55e;stroke-width:1.8}.m-st-added{fill:#22c55e}.l-st-added{fill:#22c55e}.sw-st-added{fill:#22c55e}
+.s-removed{fill:rgba(244,63,94,.10);stroke:#f43f5e;stroke-width:1.8;stroke-dasharray:7 5}.a-st-removed{fill:none;stroke:#f43f5e;stroke-width:1.8;stroke-dasharray:7 5}.m-st-removed{fill:#f43f5e}.l-st-removed{fill:#f43f5e}.sw-st-removed{fill:#f43f5e}
+.s-modified{fill:rgba(245,158,11,.14);stroke:#f59e0b;stroke-width:1.8}.a-st-modified{fill:none;stroke:#f59e0b;stroke-width:1.8}.m-st-modified{fill:#f59e0b}.l-st-modified{fill:#f59e0b}.sw-st-modified{fill:#f59e0b}
+.s-unchanged{fill:rgba(71,85,105,.12);stroke:#475569;stroke-width:1.8}.a-st-unchanged{fill:none;stroke:#475569;stroke-width:1.8}.m-st-unchanged{fill:#475569}.l-st-unchanged{fill:#475569}.sw-st-unchanged{fill:#475569}
+[data-node-id],[data-edge-from]{transition:opacity .18s ease,filter .18s ease}
+.node{cursor:pointer;outline:none}.node:is(:hover,:focus-visible){filter:drop-shadow(0 2px 2px color-mix(in srgb,var(--text) 18%,transparent))}
+svg:has(#n0:is(:hover,:focus-visible)) .node:not(#n0):not(#n7),svg:has(#n0:is(:hover,:focus-visible)) .edge:not(#e0),svg:has(#n0:is(:hover,:focus-visible)) .lbl:not(#l0){opacity:.2}
+svg:has(#n1:is(:hover,:focus-visible)) .node:not(#n1):not(#n2):not(#n3):not(#n8),svg:has(#n1:is(:hover,:focus-visible)) .edge:not(#e1):not(#e5):not(#e13),svg:has(#n1:is(:hover,:focus-visible)) .lbl:not(#l1):not(#l5):not(#l13){opacity:.2}
+svg:has(#n2:is(:hover,:focus-visible)) .node:not(#n2):not(#n1):not(#n3):not(#n4):not(#n6),svg:has(#n2:is(:hover,:focus-visible)) .edge:not(#e1):not(#e2):not(#e3):not(#e4),svg:has(#n2:is(:hover,:focus-visible)) .lbl:not(#l1):not(#l2):not(#l3):not(#l4){opacity:.2}
+svg:has(#n3:is(:hover,:focus-visible)) .node:not(#n3):not(#n2):not(#n1):not(#n4):not(#n5):not(#n6):not(#n7):not(#n8),svg:has(#n3:is(:hover,:focus-visible)) .edge:not(#e2):not(#e5):not(#e6):not(#e7):not(#e8):not(#e9):not(#e10),svg:has(#n3:is(:hover,:focus-visible)) .lbl:not(#l2):not(#l5):not(#l6):not(#l7):not(#l8):not(#l9):not(#l10){opacity:.2}
+svg:has(#n4:is(:hover,:focus-visible)) .node:not(#n4):not(#n2):not(#n3):not(#n5):not(#n8),svg:has(#n4:is(:hover,:focus-visible)) .edge:not(#e3):not(#e6):not(#e11):not(#e14),svg:has(#n4:is(:hover,:focus-visible)) .lbl:not(#l3):not(#l6):not(#l11):not(#l14){opacity:.2}
+svg:has(#n5:is(:hover,:focus-visible)) .node:not(#n5):not(#n3):not(#n4):not(#n7):not(#n8),svg:has(#n5:is(:hover,:focus-visible)) .edge:not(#e7):not(#e11):not(#e12):not(#e15),svg:has(#n5:is(:hover,:focus-visible)) .lbl:not(#l7):not(#l11):not(#l12):not(#l15){opacity:.2}
+svg:has(#n6:is(:hover,:focus-visible)) .node:not(#n6):not(#n2):not(#n3),svg:has(#n6:is(:hover,:focus-visible)) .edge:not(#e4):not(#e8),svg:has(#n6:is(:hover,:focus-visible)) .lbl:not(#l4):not(#l8){opacity:.2}
+svg:has(#n7:is(:hover,:focus-visible)) .node:not(#n7):not(#n0):not(#n3):not(#n5),svg:has(#n7:is(:hover,:focus-visible)) .edge:not(#e0):not(#e9):not(#e12),svg:has(#n7:is(:hover,:focus-visible)) .lbl:not(#l0):not(#l9):not(#l12){opacity:.2}
+svg:has(#n8:is(:hover,:focus-visible)) .node:not(#n8):not(#n3):not(#n1):not(#n4):not(#n5),svg:has(#n8:is(:hover,:focus-visible)) .edge:not(#e10):not(#e13):not(#e14):not(#e15),svg:has(#n8:is(:hover,:focus-visible)) .lbl:not(#l10):not(#l13):not(#l14):not(#l15){opacity:.2}
+.node:focus-visible .box{stroke-width:2.4}
+@keyframes edge-flow{0%{stroke-dasharray:10 8;stroke-dashoffset:54;opacity:.42}88%{stroke-dasharray:10 8;stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:1}}
+@keyframes node-pulse{0%,72%,100%{filter:none}18%,36%{filter:drop-shadow(0 0 8px var(--arrow-emphasis))}}
+@keyframes edge-dash{to{stroke-dashoffset:-12}}
+.edge path{animation:edge-flow 2.4s linear 1 backwards;animation-delay:calc(var(--step,0)*160ms)}
+.edge.flow path{stroke-dasharray:6 6;animation:edge-dash 1.2s linear infinite}
+.node{animation:node-pulse 3.6s ease-in-out 1 backwards;animation-delay:calc(var(--step,0)*160ms)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<defs>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path class="grid-line" d="M 40 0 L 0 0 0 40"/></pattern>
+<marker id="m-default" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon class="m-default" points="0 0, 10 3.5, 0 7"/></marker>
+<marker id="m-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon class="m-emphasis" points="0 0, 10 3.5, 0 7"/></marker>
+<marker id="m-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon class="m-security" points="0 0, 10 3.5, 0 7"/></marker>
+<marker id="m-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon class="m-dashed" points="0 0, 10 3.5, 0 7"/></marker>
+<marker id="m-dotted" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon class="m-dotted" points="0 0, 10 3.5, 0 7"/></marker>
+</defs>
+<rect class="bg" x="0" y="14" width="864" height="616" fill="#181611"/>
+<rect x="0" y="14" width="864" height="616" fill="url(#grid)"/>
+<text class="t-title" x="40" y="48" font-size="20" text-anchor="start">Kilim Uçbirim — Etkileşimli Mimari</text>
+<text class="t-muted" x="40" y="66" font-size="11" text-anchor="start">Cargo bağımlılıklarından üretildi · 9/9 sandık · 16 bağ</text>
+<g class="region" data-region-id="."><rect class="region-frame" x="40" y="110" width="784" height="436" rx="12"/></g>
+<g class="edge" id="e0" data-edge-id="e0" data-edge-from="kilim-kopru-cli" data-edge-to="ucbirim-kopru" data-edge-label="kullanır ×5" style="--step:0"><path class="a-default" d="M 244 182 L 286 182 Q 294 182 294 190 L 294 407 Q 294 415 302 415 L 344 415" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e1" data-edge-id="e1" data-edge-from="kilim-ucbirim" data-edge-to="kilim-pencere" data-edge-label="kullanır ×6" style="--step:1"><path class="a-default" d="M 156 310 L 156 342" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e2" data-edge-id="e2" data-edge-from="kilim-ucbirim" data-edge-to="ucbirim-arayuz" data-edge-label="kullanır ×3" style="--step:2"><path class="a-default" d="M 244 278 L 324 278 Q 332 278 332 270 L 332 229 Q 332 223 338 223 L 344 223" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e3" data-edge-id="e3" data-edge-from="kilim-ucbirim" data-edge-to="ucbirim-ayar" data-edge-label="kullanır ×3" style="--step:3"><path class="a-default" d="M 244 278 L 324 278 Q 332 278 332 286 L 332 313 Q 332 319 338 319 L 344 319" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e4" data-edge-id="e4" data-edge-from="kilim-ucbirim" data-edge-to="ucbirim-devralma" data-edge-label="kullanır ×1" style="--step:4"><path class="a-default" d="M 244 278 L 600.5 278 Q 604 278 604 281.5 L 604 281.5 Q 604 285 607.5 285 L 620 285" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e5" data-edge-id="e5" data-edge-from="ucbirim-arayuz" data-edge-to="kilim-pencere" data-edge-label="kullanır ×19" style="--step:5"><path class="a-default" d="M 344 237 L 264 237 Q 256 237 256 245 L 256 361 Q 256 367 250 367 L 244 367" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e6" data-edge-id="e6" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-ayar" data-edge-label="kullanır ×17" style="--step:6"><path class="a-default" d="M 432 262 L 432 294" marker-end="url(#m-default)"/></g>
+<g class="edge flow" id="e7" data-edge-id="e7" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-cekirdek" data-edge-label="kullanır ×25" style="--step:7"><path class="a-default" d="M 344 237 L 264 237 Q 256 237 256 245 L 256 450 Q 256 456 250 456 L 244 456" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e8" data-edge-id="e8" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-devralma" data-edge-label="kullanır ×3" style="--step:8"><path class="a-default" d="M 520 230 L 604 230 Q 612 230 612 238 L 612 267 Q 612 271 616 271 L 620 271" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e9" data-edge-id="e9" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-kopru" data-edge-label="kullanır ×9" style="--step:9"><path class="a-default" d="M 432 262 L 432 277 Q 432 285 424 285 L 348 285 Q 340 285 340 293 L 340 359 Q 340 367 348 367 L 424 367 Q 432 367 432 375 L 432 390" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e10" data-edge-id="e10" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-tuval" data-edge-label="kullanır ×14" style="--step:10"><path class="a-default" d="M 520 230 L 604 230 Q 612 230 612 238 L 612 363 Q 612 367 616 367 L 620 367" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e11" data-edge-id="e11" data-edge-from="ucbirim-cekirdek" data-edge-to="ucbirim-ayar" data-edge-label="kullanır ×1" style="--step:11"><path class="a-default" d="M 244 470 L 324 470 Q 332 470 332 462 L 332 339 Q 332 333 338 333 L 344 333" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e12" data-edge-id="e12" data-edge-from="ucbirim-cekirdek" data-edge-to="ucbirim-kopru" data-edge-label="kullanır ×2" style="--step:12"><path class="a-default" d="M 244 470 L 324 470 Q 332 470 332 462 L 332 435 Q 332 429 338 429 L 344 429" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e13" data-edge-id="e13" data-edge-from="ucbirim-tuval" data-edge-to="kilim-pencere" data-edge-label="kullanır ×5" style="--step:12"><path class="a-default" d="M 620 381 L 244 381" marker-end="url(#m-default)"/></g>
+<g class="edge" id="e14" data-edge-id="e14" data-edge-from="ucbirim-tuval" data-edge-to="ucbirim-ayar" data-edge-label="kullanır ×6" style="--step:12"><path class="a-default" d="M 620 381 L 540 381 Q 532 381 532 373 L 532 332 Q 532 326 526 326 L 520 326" marker-end="url(#m-default)"/></g>
+<g class="edge flow" id="e15" data-edge-id="e15" data-edge-from="ucbirim-tuval" data-edge-to="ucbirim-cekirdek" data-edge-label="kullanır ×23" style="--step:12"><path class="a-default" d="M 620 381 L 348 381 Q 340 381 340 389 L 340 476 Q 340 484 332 484 L 244 484" marker-end="url(#m-default)"/></g>
+<g id="n0" class="node" data-node-id="kilim-kopru-cli" data-node-label="kilim-kopru-cli" data-node-kind="frontend" data-node-sublabel="ikili · 184 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="kilim-kopru-cli · ikili · 184 satır · ." style="--step:0">
+<title>kilim-kopru-cli · ikili · 184 satır · .</title>
+<rect class="mask" x="68" y="150" width="176" height="64" rx="6"/><rect class="box c-frontend" x="68" y="150" width="176" height="64" rx="6"/>
+<g class="sigil i-frontend" transform="translate(74 156) scale(.6875)"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6h13"/></g>
+<text class="t-primary" x="156" y="180.7" font-size="11" font-weight="600" text-anchor="middle">kilim-kopru-cli</text>
+<text class="t-muted" data-detail="context" x="156" y="197.9" font-size="9" text-anchor="middle">ikili · 184 satır</text>
+</g>
+<g id="n1" class="node" data-node-id="kilim-pencere" data-node-label="kilim-pencere" data-node-kind="frontend" data-node-sublabel="kütüphane · 1350 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="kilim-pencere · kütüphane · 1350 satır · ." style="--step:1">
+<title>kilim-pencere · kütüphane · 1350 satır · .</title>
+<rect class="mask" x="68" y="342" width="176" height="64" rx="6"/><rect class="box c-frontend" x="68" y="342" width="176" height="64" rx="6"/>
+<g class="sigil i-frontend" transform="translate(74 348) scale(.6875)"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6h13"/></g>
+<text class="t-primary" x="156" y="372.7" font-size="11" font-weight="600" text-anchor="middle">kilim-pencere</text>
+<text class="t-muted" data-detail="context" x="156" y="389.9" font-size="9" text-anchor="middle">kütüphane · 1350 satır</text>
+</g>
+<g id="n2" class="node" data-node-id="kilim-ucbirim" data-node-label="kilim-ucbirim" data-node-kind="frontend" data-node-sublabel="ikili · 47 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="kilim-ucbirim · ikili · 47 satır · ." style="--step:2">
+<title>kilim-ucbirim · ikili · 47 satır · .</title>
+<rect class="mask" x="68" y="246" width="176" height="64" rx="6"/><rect class="box c-frontend" x="68" y="246" width="176" height="64" rx="6"/>
+<g class="sigil i-frontend" transform="translate(74 252) scale(.6875)"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6h13"/></g>
+<text class="t-primary" x="156" y="276.7" font-size="11" font-weight="600" text-anchor="middle">kilim-ucbirim</text>
+<text class="t-muted" data-detail="context" x="156" y="293.9" font-size="9" text-anchor="middle">ikili · 47 satır</text>
+</g>
+<g id="n3" class="node" data-node-id="ucbirim-arayuz" data-node-label="ucbirim-arayuz" data-node-kind="frontend" data-node-sublabel="kütüphane · 2424 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="ucbirim-arayuz · kütüphane · 2424 satır · ." style="--step:3">
+<title>ucbirim-arayuz · kütüphane · 2424 satır · .</title>
+<rect class="mask" x="344" y="198" width="176" height="64" rx="6"/><rect class="box c-frontend" x="344" y="198" width="176" height="64" rx="6"/>
+<g class="sigil i-frontend" transform="translate(350 204) scale(.6875)"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6h13"/></g>
+<text class="t-primary" x="432" y="228.7" font-size="11" font-weight="600" text-anchor="middle">ucbirim-arayuz</text>
+<text class="t-muted" data-detail="context" x="432" y="245.9" font-size="9" text-anchor="middle">kütüphane · 2424 satır</text>
+</g>
+<g id="n4" class="node" data-node-id="ucbirim-ayar" data-node-label="ucbirim-ayar" data-node-kind="frontend" data-node-sublabel="kütüphane · 514 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="ucbirim-ayar · kütüphane · 514 satır · ." style="--step:4">
+<title>ucbirim-ayar · kütüphane · 514 satır · .</title>
+<rect class="mask" x="344" y="294" width="176" height="64" rx="6"/><rect class="box c-frontend" x="344" y="294" width="176" height="64" rx="6"/>
+<g class="sigil i-frontend" transform="translate(350 300) scale(.6875)"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6h13"/></g>
+<text class="t-primary" x="432" y="324.7" font-size="11" font-weight="600" text-anchor="middle">ucbirim-ayar</text>
+<text class="t-muted" data-detail="context" x="432" y="341.9" font-size="9" text-anchor="middle">kütüphane · 514 satır</text>
+</g>
+<g id="n5" class="node" data-node-id="ucbirim-cekirdek" data-node-label="ucbirim-cekirdek" data-node-kind="frontend" data-node-sublabel="kütüphane · 1206 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="ucbirim-cekirdek · kütüphane · 1206 satır · ." style="--step:5">
+<title>ucbirim-cekirdek · kütüphane · 1206 satır · .</title>
+<rect class="mask" x="68" y="438" width="176" height="64" rx="6"/><rect class="box c-frontend" x="68" y="438" width="176" height="64" rx="6"/>
+<g class="sigil i-frontend" transform="translate(74 444) scale(.6875)"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6h13"/></g>
+<text class="t-primary" x="156" y="468.7" font-size="11" font-weight="600" text-anchor="middle">ucbirim-cekirdek</text>
+<text class="t-muted" data-detail="context" x="156" y="485.9" font-size="9" text-anchor="middle">kütüphane · 1206 satır</text>
+</g>
+<g id="n6" class="node" data-node-id="ucbirim-devralma" data-node-label="ucbirim-devralma" data-node-kind="backend" data-node-sublabel="kütüphane · 447 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="ucbirim-devralma · kütüphane · 447 satır · ." style="--step:6">
+<title>ucbirim-devralma · kütüphane · 447 satır · .</title>
+<rect class="mask" x="620" y="246" width="176" height="64" rx="6"/><rect class="box c-backend" x="620" y="246" width="176" height="64" rx="6"/>
+<g class="sigil i-backend" transform="translate(626 252) scale(.6875)"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></g>
+<text class="t-primary" x="708" y="276.7" font-size="11" font-weight="600" text-anchor="middle">ucbirim-devralma</text>
+<text class="t-muted" data-detail="context" x="708" y="293.9" font-size="9" text-anchor="middle">kütüphane · 447 satır</text>
+</g>
+<g id="n7" class="node" data-node-id="ucbirim-kopru" data-node-label="ucbirim-kopru" data-node-kind="backend" data-node-sublabel="kütüphane · 609 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="ucbirim-kopru · kütüphane · 609 satır · ." style="--step:7">
+<title>ucbirim-kopru · kütüphane · 609 satır · .</title>
+<rect class="mask" x="344" y="390" width="176" height="64" rx="6"/><rect class="box c-backend" x="344" y="390" width="176" height="64" rx="6"/>
+<g class="sigil i-backend" transform="translate(350 396) scale(.6875)"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></g>
+<text class="t-primary" x="432" y="420.7" font-size="11" font-weight="600" text-anchor="middle">ucbirim-kopru</text>
+<text class="t-muted" data-detail="context" x="432" y="437.9" font-size="9" text-anchor="middle">kütüphane · 609 satır</text>
+</g>
+<g id="n8" class="node" data-node-id="ucbirim-tuval" data-node-label="ucbirim-tuval" data-node-kind="frontend" data-node-sublabel="kütüphane · 1481 satır" data-node-context="." tabindex="0" role="button" aria-pressed="false" aria-label="ucbirim-tuval · kütüphane · 1481 satır · ." style="--step:8">
+<title>ucbirim-tuval · kütüphane · 1481 satır · .</title>
+<rect class="mask" x="620" y="342" width="176" height="64" rx="6"/><rect class="box c-frontend" x="620" y="342" width="176" height="64" rx="6"/>
+<g class="sigil i-frontend" transform="translate(626 348) scale(.6875)"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 6h13"/></g>
+<text class="t-primary" x="708" y="372.7" font-size="11" font-weight="600" text-anchor="middle">ucbirim-tuval</text>
+<text class="t-muted" data-detail="context" x="708" y="389.9" font-size="9" text-anchor="middle">kütüphane · 1481 satır</text>
+</g>
+<g class="lbl" id="l0" data-detail="context" data-edge-from="kilim-kopru-cli" data-edge-to="ucbirim-kopru"><rect class="mask" x="262.6" y="291.5" width="62.8" height="14" rx="3"/><text class="l-default" x="294" y="301.7" font-size="8" text-anchor="middle">kullanır ×5</text></g>
+<g class="lbl" id="l1" data-detail="context" data-edge-from="kilim-ucbirim" data-edge-to="kilim-pencere"><rect class="mask" x="124.6" y="319" width="62.8" height="14" rx="3"/><text class="l-default" x="156" y="329.2" font-size="8" text-anchor="middle">kullanır ×6</text></g>
+<g class="lbl" id="l2" data-detail="context" data-edge-from="kilim-ucbirim" data-edge-to="ucbirim-arayuz"><rect class="mask" x="265.2" y="243.5" width="62.8" height="14" rx="3"/><text class="l-default" x="296.6" y="253.7" font-size="8" text-anchor="middle">kullanır ×3</text></g>
+<g class="lbl" id="l3" data-detail="context" data-edge-from="kilim-ucbirim" data-edge-to="ucbirim-ayar"><rect class="mask" x="264.2" y="260" width="62.8" height="14" rx="3"/><text class="l-default" x="295.6" y="270.2" font-size="8" text-anchor="middle">kullanır ×3</text></g>
+<g class="lbl" id="l4" data-detail="context" data-edge-from="kilim-ucbirim" data-edge-to="ucbirim-devralma"><rect class="mask" x="536.2" y="260" width="62.8" height="14" rx="3"/><text class="l-default" x="567.6" y="270.2" font-size="8" text-anchor="middle">kullanır ×1</text></g>
+<g class="lbl" id="l5" data-detail="context" data-edge-from="ucbirim-arayuz" data-edge-to="kilim-pencere"><rect class="mask" x="222.2" y="314.5" width="67.6" height="14" rx="3"/><text class="l-default" x="256" y="324.7" font-size="8" text-anchor="middle">kullanır ×19</text></g>
+<g class="lbl" id="l6" data-detail="context" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-ayar"><rect class="mask" x="398.2" y="271" width="67.6" height="14" rx="3"/><text class="l-default" x="432" y="281.2" font-size="8" text-anchor="middle">kullanır ×17</text></g>
+<g class="lbl" id="l7" data-detail="context" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-cekirdek"><rect class="mask" x="260" y="427.1" width="67.6" height="14" rx="3"/><text class="l-default" x="293.8" y="437.3" font-size="8" text-anchor="middle">kullanır ×25</text></g>
+<g class="lbl" id="l8" data-detail="context" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-devralma"><rect class="mask" x="534.6" y="212" width="62.8" height="14" rx="3"/><text class="l-default" x="566" y="222.2" font-size="8" text-anchor="middle">kullanır ×3</text></g>
+<g class="lbl" id="l9" data-detail="context" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-kopru"><rect class="mask" x="354.6" y="360" width="62.8" height="14" rx="3"/><text class="l-default" x="386" y="370.2" font-size="8" text-anchor="middle">kullanır ×9</text></g>
+<g class="lbl" id="l10" data-detail="context" data-edge-from="ucbirim-arayuz" data-edge-to="ucbirim-tuval"><rect class="mask" x="578.2" y="312" width="67.6" height="14" rx="3"/><text class="l-default" x="612" y="322.2" font-size="8" text-anchor="middle">kullanır ×14</text></g>
+<g class="lbl" id="l11" data-detail="context" data-edge-from="ucbirim-cekirdek" data-edge-to="ucbirim-ayar"><rect class="mask" x="264.2" y="452" width="62.8" height="14" rx="3"/><text class="l-default" x="295.6" y="462.2" font-size="8" text-anchor="middle">kullanır ×1</text></g>
+<g class="lbl" id="l12" data-detail="context" data-edge-from="ucbirim-cekirdek" data-edge-to="ucbirim-kopru"><rect class="mask" x="256.6" y="474" width="62.8" height="14" rx="3"/><text class="l-default" x="288" y="484.2" font-size="8" text-anchor="middle">kullanır ×2</text></g>
+<g class="lbl" id="l13" data-detail="context" data-edge-from="ucbirim-tuval" data-edge-to="kilim-pencere"><rect class="mask" x="457" y="363" width="62.8" height="14" rx="3"/><text class="l-default" x="488.4" y="373.2" font-size="8" text-anchor="middle">kullanır ×5</text></g>
+<g class="lbl" id="l14" data-detail="context" data-edge-from="ucbirim-tuval" data-edge-to="ucbirim-ayar"><rect class="mask" x="536" y="346.5" width="62.8" height="14" rx="3"/><text class="l-default" x="567.4" y="356.7" font-size="8" text-anchor="middle">kullanır ×6</text></g>
+<g class="lbl" id="l15" data-detail="context" data-edge-from="ucbirim-tuval" data-edge-to="ucbirim-cekirdek"><rect class="mask" x="530.2" y="363" width="67.6" height="14" rx="3"/><text class="l-default" x="564" y="373.2" font-size="8" text-anchor="middle">kullanır ×23</text></g>
+<g class="region-title" data-region-id="."><rect class="mask" x="50" y="117" width="17.4" height="16" rx="3"/><text class="t-region" x="56" y="128.5" font-size="9">.</text>
+<rect class="mask" x="686.8" y="117" width="127.2" height="16" rx="3"/><text class="t-dim" x="692.8" y="128" font-size="8">çalışma alanı · 9 sandık</text>
+</g>
+<g class="legend">
+<g class="legend-item" data-legend-kind="frontend" style="cursor:pointer"><rect class="sw-frontend" x="40" y="599" width="16" height="10" rx="2.5"/><text class="t-primary" x="62" y="608" font-size="10" text-anchor="start">Arayüz</text>
+<text class="t-dim" x="106" y="608" font-size="8" font-weight="700" text-anchor="start">7</text>
+</g>
+<g class="legend-item" data-legend-kind="backend" style="cursor:pointer"><rect class="sw-backend" x="144" y="599" width="16" height="10" rx="2.5"/><text class="t-primary" x="166" y="608" font-size="10" text-anchor="start">Çekirdek</text>
+<text class="t-dim" x="222" y="608" font-size="8" font-weight="700" text-anchor="start">2</text>
+</g>
+</g>
+</svg>
+
+  </div>
+</div>
+
+<script>
+(function() {
+  const container = document.getElementById('viewer-container');
+  const viewport = document.getElementById('viewport');
+  const svg = viewport.querySelector('svg');
+  const searchInput = document.getElementById('search-input');
+  
+  if (!svg) return;
+
+  let scale = 1;
+  let pointX = 0;
+  let pointY = 0;
+  let isPanning = false;
+  let startX = 0;
+  let startY = 0;
+
+  function updateTransform() {
+    viewport.style.transform = `translate(${pointX}px, ${pointY}px) scale(${scale})`;
+  }
+
+  function fit() {
+    const rect = svg.getBoundingClientRect();
+    const cWidth = container.clientWidth;
+    const cHeight = container.clientHeight;
+    const sWidth = svg.viewBox ? svg.viewBox.baseVal.width : rect.width;
+    const sHeight = svg.viewBox ? svg.viewBox.baseVal.height : rect.height;
+
+    scale = Math.min((cWidth - 64) / sWidth, (cHeight - 64) / sHeight, 1.2);
+    pointX = (cWidth - sWidth * scale) / 2;
+    pointY = (cHeight - sHeight * scale) / 2;
+    updateTransform();
+  }
+
+  window.addEventListener('resize', fit);
+  fit();
+
+  container.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.hud-panel')) return;
+    isPanning = true;
+    startX = e.clientX - pointX;
+    startY = e.clientY - pointY;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isPanning) return;
+    pointX = e.clientX - startX;
+    pointY = e.clientY - startY;
+    updateTransform();
+  });
+
+  window.addEventListener('mouseup', () => {
+    isPanning = false;
+  });
+
+  container.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const xs = (e.clientX - pointX) / scale;
+    const ys = (e.clientY - pointY) / scale;
+    const delta = -e.deltaY;
+    if (delta > 0) {
+      scale = Math.min(scale * 1.15, 6.0);
+    } else {
+      scale = Math.max(scale / 1.15, 0.2);
+    }
+    pointX = e.clientX - xs * scale;
+    pointY = e.clientY - ys * scale;
+    updateTransform();
+  }, { passive: false });
+
+  document.getElementById('btn-zoom-in').addEventListener('click', () => {
+    scale = Math.min(scale * 1.25, 6.0);
+    updateTransform();
+  });
+
+  document.getElementById('btn-zoom-out').addEventListener('click', () => {
+    scale = Math.max(scale / 1.25, 0.2);
+    updateTransform();
+  });
+
+  document.getElementById('btn-fit').addEventListener('click', fit);
+
+  searchInput.addEventListener('input', (e) => {
+    const term = e.target.value.trim().toLowerCase();
+    const nodes = svg.querySelectorAll('.node');
+    if (!term) {
+      nodes.forEach(n => n.classList.remove('dimmed', 'highlighted'));
+      return;
+    }
+    nodes.forEach(n => {
+      const label = (n.getAttribute('data-node-label') || n.textContent || '').toLowerCase();
+      if (label.includes(term)) {
+        n.classList.remove('dimmed');
+        n.classList.add('highlighted');
+      } else {
+        n.classList.add('dimmed');
+        n.classList.remove('highlighted');
+      }
+    });
+  });
+
+  let activeLegend = null;
+  const legendItems = svg.querySelectorAll('.legend-item');
+  legendItems.forEach(item => {
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const kind = item.getAttribute('data-legend-kind');
+      const nodes = svg.querySelectorAll('.node');
+      
+      if (activeLegend === kind) {
+        activeLegend = null;
+        nodes.forEach(n => n.classList.remove('dimmed', 'highlighted'));
+      } else {
+        activeLegend = kind;
+        nodes.forEach(n => {
+          const nodeRole = n.getAttribute('data-node-kind') || '';
+          const nodeStatus = n.getAttribute('data-node-status') || '';
+          if (nodeRole.includes(kind) || nodeStatus.includes(kind) || n.classList.contains(`c-${kind}`)) {
+            n.classList.remove('dimmed');
+            n.classList.add('highlighted');
+          } else {
+            n.classList.add('dimmed');
+            n.classList.remove('highlighted');
+          }
+        });
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>

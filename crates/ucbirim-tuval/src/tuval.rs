@@ -10,7 +10,7 @@ use egui::{
 use kilim_pencere::{TasarimPaleti, piksele_yuvarla};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use ucbirim_ayar::Ayarlar;
+use ucbirim_ayar::{Ayarlar, Eylem, KisayolAyarlari};
 use ucbirim_cekirdek::alacritty_terminal::grid::Scroll;
 use ucbirim_cekirdek::alacritty_terminal::index::{Point, Side};
 use ucbirim_cekirdek::alacritty_terminal::selection::SelectionType;
@@ -33,6 +33,8 @@ pub enum TuvalEylemi {
     CalismaDizininiDegistir,
     GezgindeAc(PathBuf),
     YoluPanoyaAl(PathBuf),
+    DizinYerImleriniAc,
+    DiziniYerImineEkle(PathBuf),
 }
 
 /// İmleç yanıp sönme durumu (boşta yalnızca 530 ms'de bir uyanır; 60 FPS dönmez).
@@ -368,7 +370,7 @@ fn yaprak_ciz(
     // Sağ tık bağlam menüsü
     let cwd = oturum.calisma_dizini();
     cevap.context_menu(|ui| {
-        if baglam_menusu_ciz(ui, oturum, &cwd, eylem_cikti) {
+        if baglam_menusu_ciz(ui, oturum, &cwd, eylem_cikti, &ayar.kisayollar) {
             ui.close();
         }
     });
@@ -394,7 +396,15 @@ fn yaprak_ciz(
 
     // İnce OSC 7 çalışma dizini şeridi
     if ayar.yol_cubugu_goster && yol_alani.height() >= 18.0 {
-        yol_cubugunu_ciz(ui, yol_alani, &cwd, palet, oturum, eylem_cikti);
+        yol_cubugunu_ciz(
+            ui,
+            yol_alani,
+            &cwd,
+            palet,
+            oturum,
+            eylem_cikti,
+            &ayar.kisayollar,
+        );
     }
 
     tiklandi
@@ -574,6 +584,7 @@ fn baglam_menusu_ciz(
     oturum: &BolmeOturumu,
     cwd: &std::path::Path,
     eylem_cikti: &mut Option<TuvalEylemi>,
+    kisayollar: &KisayolAyarlari,
 ) -> bool {
     let secim_var = oturum.secili_metin().is_some_and(|s| !s.is_empty());
     let mut tiklandi = false;
@@ -589,11 +600,17 @@ fn baglam_menusu_ciz(
         *eylem_cikti = Some(TuvalEylemi::Yapistir);
         tiklandi = true;
     }
-    if ui.button("Tümünü Seç").clicked() {
+    if ui
+        .button(kisayollar.ipucu("Tümünü Seç", Eylem::TumunuSec))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::TumunuSec);
         tiklandi = true;
     }
-    if ui.button("Ekranı Temizle").clicked() {
+    if ui
+        .button(kisayollar.ipucu("Ekranı Temizle", Eylem::EkraniTemizle))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::EkraniTemizle);
         tiklandi = true;
     }
@@ -606,20 +623,32 @@ fn baglam_menusu_ciz(
         *eylem_cikti = Some(TuvalEylemi::DikeyBol);
         tiklandi = true;
     }
-    if ui.button("Aynı Dizinde Yeni Sekme Aç").clicked() {
+    if ui
+        .button(kisayollar.ipucu("Aynı Dizinde Yeni Sekme Aç", Eylem::YeniSekme))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::AyniDizindeYeniSekme(cwd.to_path_buf()));
         tiklandi = true;
     }
     ui.separator();
-    if ui.button("Çalışma Dizinini Değiştir…").clicked() {
+    if ui
+        .button(kisayollar.ipucu("Çalışma Dizinini Değiştir…", Eylem::DizinDegistir))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::CalismaDizininiDegistir);
         tiklandi = true;
     }
-    if ui.button("Geçerli Dizini Windows Gezgini'nde Aç").clicked() {
+    if ui
+        .button(kisayollar.ipucu("Geçerli Dizini Windows Gezgini’nde Aç", Eylem::GezgindeAc))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::GezgindeAc(cwd.to_path_buf()));
         tiklandi = true;
     }
-    if ui.button("Geçerli Dizin Yolunu Panoya Al").clicked() {
+    if ui
+        .button(kisayollar.ipucu("Geçerli Dizin Yolunu Panoya Al", Eylem::DizinYoluKopyala))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));
         tiklandi = true;
     }
@@ -634,6 +663,7 @@ fn yol_cubugunu_ciz(
     palet: &TasarimPaleti,
     oturum: &BolmeOturumu,
     eylem_cikti: &mut Option<TuvalEylemi>,
+    kisayollar: &KisayolAyarlari,
 ) {
     let mut alt = ui.new_child(egui::UiBuilder::new().max_rect(alan));
     Frame::NONE
@@ -643,11 +673,33 @@ fn yol_cubugunu_ciz(
         .show(&mut alt, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(egui::RichText::new("📁").size(12.0).color(palet.vurgu));
+                if ui
+                    .small_button("Yer İmleri")
+                    .on_hover_text(
+                        kisayollar.ipucu("Kayıtlı dizinlerden oturum aç", Eylem::DizinYerImleri),
+                    )
+                    .clicked()
+                {
+                    *eylem_cikti = Some(TuvalEylemi::DizinYerImleriniAc);
+                }
+                let kaydet = ui.small_button("★");
+                kaydet.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        ui.is_enabled(),
+                        "Bu dizini kaydet",
+                    )
+                });
+                if kaydet
+                    .on_hover_text(kisayollar.ipucu("Bu dizini kaydet", Eylem::DiziniYerImineEkle))
+                    .clicked()
+                {
+                    *eylem_cikti = Some(TuvalEylemi::DiziniYerImineEkle(cwd.to_path_buf()));
+                }
                 if let Some(ust) = cwd.parent()
                     && ui
                         .small_button("↑")
-                        .on_hover_text("Üst dizine geç")
+                        .on_hover_text(kisayollar.ipucu("Üst dizine geç", Eylem::UstDizineGec))
                         .clicked()
                 {
                     let yol = yolu_alintila(ust, oturum.kabuk_turu());
@@ -676,7 +728,10 @@ fn yol_cubugunu_ciz(
                         )
                         .frame(false),
                     )
-                    .on_hover_text(format!("{} (tıkla: yolu panoya al)", cwd.display()))
+                    .on_hover_text(kisayollar.ipucu(
+                        &format!("{} — Dizin yolunu kopyala", cwd.display()),
+                        Eylem::DizinYoluKopyala,
+                    ))
                     .clicked()
                 {
                     *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));
@@ -684,14 +739,18 @@ fn yol_cubugunu_ciz(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .small_button("Aç")
-                        .on_hover_text("Windows Gezgini'nde aç")
+                        .on_hover_text(
+                            kisayollar.ipucu("Windows Gezgini'nde aç", Eylem::GezgindeAc),
+                        )
                         .clicked()
                     {
                         *eylem_cikti = Some(TuvalEylemi::GezgindeAc(cwd.to_path_buf()));
                     }
                     if ui
                         .small_button("Kopyala")
-                        .on_hover_text("Dizin yolunu kopyala")
+                        .on_hover_text(
+                            kisayollar.ipucu("Dizin yolunu kopyala", Eylem::DizinYoluKopyala),
+                        )
                         .clicked()
                     {
                         *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));
