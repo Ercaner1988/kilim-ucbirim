@@ -489,7 +489,15 @@ fn pty_dongusu<P: EventedPty + OnResize>(
             break 'ana;
         }
 
-        if olaylar.is_empty() {
+        // Yalnız eşzamanlı güncelleme (DEC 2026) süresi GERÇEKTEN dolduysa kes. `notify()` ile
+        // gelen girdi uyanışı da boş olay döndürür; onu zaman aşımı sanmak Claude Code gibi
+        // uygulamaların çerçevelerini her tuşta yarıda kesiyor, yarım çerçeve + fazla çizim.
+        if olaylar.is_empty()
+            && parser
+                .sync_timeout()
+                .sync_timeout()
+                .is_some_and(|st| Instant::now() >= st)
+        {
             parser.stop_sync(&mut *term.lock());
             vekil.send_event(Event::Wakeup);
         }
