@@ -36,6 +36,7 @@ impl UcbirimUygulamasi {
             return;
         }
         let ilk_pencere = self.devralma_bekleme.take().is_some();
+        let goster = istekler.iter().any(|i| i.goster);
         for istek in istekler {
             let mut profil = self.varsayilan_profil();
             if let Some(ad) = sekme_adi(&istek.baslik) {
@@ -55,7 +56,9 @@ impl UcbirimUygulamasi {
                 Err(e) => eprintln!("devralınan konsol açılamadı: {e}"),
             }
         }
-        if ilk_pencere {
+        if ilk_pencere && goster {
+            // COM ile başlatılan pencere simge durumunda açılabiliyor: aç ve öne getir.
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(ViewportCommand::Focus);
         } else {
             // Çalışan pencereye sekme eklendi: odağı çalma, görev çubuğunda haber ver.

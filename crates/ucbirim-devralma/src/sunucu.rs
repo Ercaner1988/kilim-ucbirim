@@ -75,6 +75,13 @@ pub fn bekleyenleri_al() -> Vec<DevralmaIstegi> {
     KUYRUK.lock().drain(..).collect()
 }
 
+/// İstemci pencereyi görünür mü istedi? (`STARTF_USESHOWWINDOW` + `SW_*`; simge/gizli değilse evet.)
+pub(crate) fn gorunur_mu(bayraklar: u32, sw: u16) -> bool {
+    const STARTF_USESHOWWINDOW: u32 = 0x1;
+    // SW_HIDE, SW_SHOWMINIMIZED, SW_MINIMIZE, SW_SHOWMINNOACTIVE, SW_FORCEMINIMIZE
+    bayraklar & STARTF_USESHOWWINDOW == 0 || !matches!(sw, 0 | 2 | 6 | 7 | 11)
+}
+
 /// `[in]` tutamakları çağrı dönünce COM tarafından kapatılır: sahipli kopya al.
 fn cogalt(h: HANDLE) -> windows_core::Result<Tutamak> {
     let mut d = HANDLE::default();
@@ -121,6 +128,9 @@ impl ITerminalHandoff3_Impl for Devralma_Impl {
             // SAFETY: BSTR sıfır sonlu UTF-16'dır.
             .and_then(|s| unsafe { PCWSTR(s.pszTitle).to_string() }.ok())
             .unwrap_or_default();
+        // SAFETY: yukarıdakiyle aynı işaretçi; yalnız iki alan okunur.
+        let goster =
+            unsafe { startup.as_ref() }.is_none_or(|s| gorunur_mu(s.dwFlags, s.wShowWindow));
 
         let kur = || -> windows_core::Result<(DevralmaPty, HANDLE, HANDLE)> {
             // Girdi: biz yazarız, konsol okur. Çıktı: konsol yazar, biz okuruz.
@@ -145,7 +155,11 @@ impl ITerminalHandoff3_Impl for Devralma_Impl {
                     *r#in = pty_girdi;
                     *out = pty_cikti;
                 }
-                KUYRUK.lock().push_back(DevralmaIstegi { pty, baslik });
+                KUYRUK.lock().push_back(DevralmaIstegi {
+                    pty,
+                    baslik,
+                    goster,
+                });
                 if let Some(f) = UYANDIRICI.get() {
                     f();
                 }

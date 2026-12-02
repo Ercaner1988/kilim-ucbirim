@@ -24,6 +24,8 @@ pub struct DevralmaIstegi {
     pub pty: DevralmaPty,
     /// Konsolun başlangıç başlığı (çoğunlukla çalıştırılan programın yolu).
     pub baslik: String,
+    /// Başlatan program pencerenin görünmesini istedi mi (simge durumunda/gizli değil)?
+    pub goster: bool,
 }
 
 /// COM'un yerel sunucu başlatırken verdiği argüman (`-Embedding` / `/Embedding`).
@@ -39,6 +41,16 @@ pub fn gomulu_baslatma_mi<I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr>>(
 #[cfg(test)]
 mod sinama {
     use super::gomulu_baslatma_mi;
+
+    #[cfg(windows)]
+    #[test]
+    fn gosterme_istegi_okunur() {
+        use super::sunucu::gorunur_mu;
+        assert!(gorunur_mu(0, 0)); // bayrak yoksa wShowWindow yok sayılır
+        assert!(gorunur_mu(1, 1)); // SW_SHOWNORMAL
+        assert!(!gorunur_mu(1, 7)); // SW_SHOWMINNOACTIVE
+        assert!(!gorunur_mu(1, 0)); // SW_HIDE
+    }
 
     #[test]
     fn embedding_argumani_taninir() {
