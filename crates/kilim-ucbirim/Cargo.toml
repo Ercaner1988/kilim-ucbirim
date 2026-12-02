@@ -14,6 +14,7 @@ kilim-pencere = { path = "../kilim-pencere" }
 kilim-tema.workspace = true
 ucbirim-arayuz = { path = "../ucbirim-arayuz" }
 ucbirim-ayar = { path = "../ucbirim-ayar" }
+ucbirim-devralma = { path = "../ucbirim-devralma" }
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"

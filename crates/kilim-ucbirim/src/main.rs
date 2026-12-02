@@ -8,6 +8,11 @@ use ucbirim_arayuz::{TEMA_ADI, UcbirimUygulamasi};
 use ucbirim_ayar::{Ayarlar, GpuArkaUcSecimi};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Windows varsayılan uçbirim devri: COM `-Embedding` ile başlattıysa sınıf kaydı hemen
+    // yapılmalı. Normal açılışta da kaydolur; böylece yeni konsollar çalışan pencereye sekme olur.
+    let _devralma = ucbirim_devralma::dinlemeye_basla()
+        .inspect_err(|e| eprintln!("devralma dinleyicisi başlatılamadı: {e}"))
+        .ok();
     let ayar = Ayarlar::yukle();
     let wgpu_arka_uc = match ayar.gpu_arka_ucu {
         GpuArkaUcSecimi::DirectX12 => WgpuArkaUc::DirectX12,

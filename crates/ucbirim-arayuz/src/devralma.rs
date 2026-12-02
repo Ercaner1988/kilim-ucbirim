@@ -1,0 +1,90 @@
+//! Windows varsayılan uçbirim devri: COM'dan gelen konsolları sekme olarak açar.
+
+use crate::UcbirimUygulamasi;
+use egui::{Context, UserAttentionType, ViewportCommand};
+use std::path::Path;
+use std::time::{Duration, Instant};
+use ucbirim_cekirdek::{BolmeOturumu, pencere_boyutu};
+
+/// `-Embedding` ile açılınca ilk devralma için boş pencerenin kapanmadan bekleyeceği süre.
+pub(crate) const ILK_DEVRALMA_BEKLEME: Duration = Duration::from_secs(10);
+
+/// Süreç COM tarafından devralma için mi başlatıldı?
+pub(crate) fn gomulu_baslatildi() -> bool {
+    ucbirim_devralma::gomulu_baslatma_mi(std::env::args_os())
+}
+
+/// COM devri geldiğinde arayüzü uyandırır.
+pub(crate) fn uyandirici_kur(ctx: &Context) {
+    let c = ctx.clone();
+    ucbirim_devralma::uyandirici_kur(Box::new(move || c.request_repaint()));
+}
+
+/// Konsol başlığından sekme adı: `C:\WINDOWS\system32\cmd.exe` → `cmd`.
+fn sekme_adi(baslik: &str) -> Option<String> {
+    let ad = Path::new(baslik.trim().trim_matches('"'))
+        .file_stem()?
+        .to_string_lossy();
+    (!ad.is_empty()).then(|| ad.into_owned())
+}
+
+impl UcbirimUygulamasi {
+    /// Kuyruktaki devralmaları yeni sekmelerde açar.
+    pub(crate) fn devralmalari_ac(&mut self, ctx: &Context) {
+        let istekler = ucbirim_devralma::bekleyenleri_al();
+        if istekler.is_empty() {
+            return;
+        }
+        let ilk_pencere = self.devralma_bekleme.take().is_some();
+        for istek in istekler {
+            let mut profil = self.varsayilan_profil();
+            if let Some(ad) = sekme_adi(&istek.baslik) {
+                profil.ad = ad;
+            }
+            let id = self.sonraki_kimlik();
+            match BolmeOturumu::hazir_pty(
+                id,
+                profil.clone(),
+                self.ayar.etkin_baslangic_dizini(),
+                pencere_boyutu(100, 30, 8.0, 17.0),
+                self.ayar.kaydirma_gecmisi,
+                ctx.clone(),
+                istek.pty,
+            ) {
+                Ok(oturum) => self.sekme_ekle(oturum, profil),
+                Err(e) => eprintln!("devralınan konsol açılamadı: {e}"),
+            }
+        }
+        if ilk_pencere {
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        } else {
+            // Çalışan pencereye sekme eklendi: odağı çalma, görev çubuğunda haber ver.
+            ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(
+                UserAttentionType::Informational,
+            ));
+        }
+    }
+
+    /// İlk devralma beklenirken boş pencere kapanmamalı.
+    pub(crate) fn devralma_bekleniyor(&self) -> bool {
+        self.devralma_bekleme.is_some_and(|t| Instant::now() < t)
+    }
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::sekme_adi;
+
+    #[test]
+    fn baslik_sekme_adina_doner() {
+        assert_eq!(
+            sekme_adi(r"C:\WINDOWS\system32\cmd.exe").as_deref(),
+            Some("cmd")
+        );
+        assert_eq!(
+            sekme_adi(r#""C:\Program Files\x\a b.exe""#).as_deref(),
+            Some("a b")
+        );
+        assert_eq!(sekme_adi("   "), None);
+    }
+}

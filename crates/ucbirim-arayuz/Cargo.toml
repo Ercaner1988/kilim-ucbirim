@@ -13,6 +13,7 @@ parking_lot = "0.12"
 rfd.workspace = true
 ucbirim-ayar = { path = "../ucbirim-ayar" }
 ucbirim-cekirdek = { path = "../ucbirim-cekirdek" }
+ucbirim-devralma = { path = "../ucbirim-devralma" }
 ucbirim-kopru = { path = "../ucbirim-kopru" }
 ucbirim-tuval = { path = "../ucbirim-tuval" }
 

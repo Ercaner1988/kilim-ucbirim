@@ -1,0 +1,15 @@
+[package]
+name = "ucbirim-devralma"
+description = "Windows varsayılan uçbirim devri (ITerminalHandoff3): COM sunucusu ve devralınan PTY"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+parking_lot = "0.12"
+polling = "3.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }

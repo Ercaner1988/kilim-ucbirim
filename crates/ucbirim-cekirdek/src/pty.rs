@@ -199,21 +199,6 @@ impl BolmeOturumu {
         gecmis_satiri: usize,
         ctx: Context,
     ) -> Result<Self, UcbirimHatasi> {
-        let vekil = UcbirimVekili::yeni(ctx.clone(), baslangic_dizini.clone());
-        let izgaraboyut = IzgaraBoyutu {
-            sutun: usize::from(boyut.num_cols).max(2),
-            satir: usize::from(boyut.num_lines).max(1),
-        };
-        let term_ayar = TermConfig {
-            scrolling_history: gecmis_satiri,
-            ..Default::default()
-        };
-        let term = Arc::new(FairMutex::new(Term::new(
-            term_ayar,
-            &izgaraboyut,
-            vekil.clone(),
-        )));
-
         let mut env = HashMap::new();
         env.insert("TERM".into(), "xterm-256color".into());
         env.insert("COLORTERM".into(), "truecolor".into());
@@ -231,6 +216,41 @@ impl BolmeOturumu {
         };
 
         let pty = tty::new(&secenekler, boyut, id)?;
+        Self::hazir_pty(id, profil, baslangic_dizini, boyut, gecmis_satiri, ctx, pty)
+    }
+
+    /// Hazır bir PTY ile oturum kurar (ör. Windows varsayılan uçbirim devrinden gelen konsol).
+    ///
+    /// # Hatalar
+    /// Poller ya da PTY iş parçacığı oluşturulamazsa `UcbirimHatasi` döndürür.
+    pub fn hazir_pty<P>(
+        id: u64,
+        profil: KabukProfili,
+        baslangic_dizini: PathBuf,
+        boyut: WindowSize,
+        gecmis_satiri: usize,
+        ctx: Context,
+        mut pty: P,
+    ) -> Result<Self, UcbirimHatasi>
+    where
+        P: EventedPty + OnResize + Send + 'static,
+    {
+        let vekil = UcbirimVekili::yeni(ctx.clone(), baslangic_dizini.clone());
+        let izgaraboyut = IzgaraBoyutu {
+            sutun: usize::from(boyut.num_cols).max(2),
+            satir: usize::from(boyut.num_lines).max(1),
+        };
+        let term_ayar = TermConfig {
+            scrolling_history: gecmis_satiri,
+            ..Default::default()
+        };
+        let term = Arc::new(FairMutex::new(Term::new(
+            term_ayar,
+            &izgaraboyut,
+            vekil.clone(),
+        )));
+
+        pty.on_resize(boyut);
         let poller = Arc::new(Poller::new()?);
         let (tx, rx) = mpsc::channel();
         *vekil.tx.lock() = Some((tx.clone(), poller.clone()));
@@ -432,8 +452,8 @@ impl Drop for BolmeOturumu {
     }
 }
 
-fn pty_dongusu(
-    mut pty: tty::Pty,
+fn pty_dongusu<P: EventedPty + OnResize>(
+    mut pty: P,
     poller: Arc<Poller>,
     rx: Receiver<PtyBuyrugu>,
     term: Arc<FairMutex<Term<UcbirimVekili>>>,
@@ -531,8 +551,8 @@ fn pty_dongusu(
     let _ = pty.deregister(&poller);
 }
 
-fn pty_oku(
-    pty: &mut tty::Pty,
+fn pty_oku<P: EventedReadWrite>(
+    pty: &mut P,
     parser: &mut Processor<StdSyncHandler>,
     osc: &mut OscTarayici,
     term: &Arc<FairMutex<Term<UcbirimVekili>>>,
@@ -588,8 +608,8 @@ fn pty_oku(
     Ok(())
 }
 
-fn pty_yaz(
-    pty: &mut tty::Pty,
+fn pty_yaz<P: EventedReadWrite>(
+    pty: &mut P,
     kuyruk: &mut VecDeque<(Cow<'static, [u8]>, usize)>,
 ) -> io::Result<()> {
     while let Some((veri, imlec)) = kuyruk.front_mut() {

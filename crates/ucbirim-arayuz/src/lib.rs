@@ -1,5 +1,6 @@
 //! `ucbirim-arayuz`: Sekmeli, bölünmüş ve Kilim temalı uçbirim uygulaması.
 
+mod devralma;
 pub mod kopru;
 pub mod pencereler;
 pub mod sekme_cubugu;
@@ -57,6 +58,8 @@ pub struct UcbirimUygulamasi {
     /// Yerel komut köprüsü; yalnız ayarlardan açıkken vardır.
     kopru: Option<KopruDurumu>,
     kopru_son_tazeleme: Option<std::time::Instant>,
+    /// `-Embedding` ile açıldıysa ilk devralmanın beklendiği son an.
+    devralma_bekleme: Option<std::time::Instant>,
 }
 
 impl UcbirimUygulamasi {
@@ -97,11 +100,20 @@ impl UcbirimUygulamasi {
             onceki_modal_acik: false,
             kopru: None,
             kopru_son_tazeleme: None,
+            devralma_bekleme: None,
         };
 
-        let bas_dizin = app.ayar.etkin_baslangic_dizini();
-        let varsayilan = app.varsayilan_profil();
-        app.yeni_sekme_ac(&cc.egui_ctx, varsayilan, bas_dizin);
+        devralma::uyandirici_kur(&cc.egui_ctx);
+        if devralma::gomulu_baslatildi() {
+            // COM devri için açıldı: varsayılan kabuk yerine gelen konsolu bekle.
+            app.devralma_bekleme = Some(std::time::Instant::now() + devralma::ILK_DEVRALMA_BEKLEME);
+        } else {
+            // `kilim-ucbirim --dizin <yol>` (Gezgin'de "Kilim'de aç") ayardaki dizinden önce gelir.
+            let bas_dizin =
+                komut_satiri_dizini().unwrap_or_else(|| app.ayar.etkin_baslangic_dizini());
+            let varsayilan = app.varsayilan_profil();
+            app.yeni_sekme_ac(&cc.egui_ctx, varsayilan, bas_dizin);
+        }
         app
     }
 
@@ -157,6 +169,10 @@ impl UcbirimUygulamasi {
         let Some(oturum) = self.yeni_oturum_kur(ctx, profil.clone(), dizin) else {
             return;
         };
+        self.sekme_ekle(oturum, profil);
+    }
+
+    fn sekme_ekle(&mut self, oturum: BolmeOturumu, profil: KabukProfili) {
         let bolme_id = oturum.id;
         let sekme_id = self.sonraki_kimlik();
         self.sekmeler.push(Sekme {
@@ -269,7 +285,7 @@ impl UcbirimUygulamasi {
         for i in kapanacak.into_iter().rev() {
             self.sekme_kapat(i);
         }
-        if self.sekmeler.is_empty() {
+        if self.sekmeler.is_empty() && !self.devralma_bekleniyor() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
     }
@@ -714,6 +730,7 @@ impl KilimUygulama for UcbirimUygulamasi {
 
     fn govde(&mut self, ui: &mut Ui, _denetim: &mut PencereDenetimi) {
         let ctx = ui.ctx().clone();
+        self.devralmalari_ac(&ctx);
         self.cikan_sekmeleri_temizle(&ctx);
         self.kopru_durumunu_esitle();
         self.klavye_ve_pano_isle(&ctx);
@@ -827,4 +844,22 @@ impl KilimUygulama for UcbirimUygulamasi {
         }
         KapatmaKarari::Kapat
     }
+}
+
+/// `--dizin <yol>` argümanı geçerli bir dizinse onu döndürür.
+fn komut_satiri_dizini() -> Option<PathBuf> {
+    let mut argumanlar = std::env::args_os().skip(1);
+    while let Some(a) = argumanlar.next() {
+        if a == "--dizin" {
+            // Gezgin `"%V"` ile sürücü kökünü `C:\"` biçiminde geçirebilir; sondaki tırnağı at.
+            let ham = argumanlar
+                .next()?
+                .to_string_lossy()
+                .trim_end_matches('"')
+                .to_string();
+            let yol = PathBuf::from(ham);
+            return yol.is_dir().then_some(yol);
+        }
+    }
+    None
 }

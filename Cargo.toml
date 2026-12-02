@@ -4,6 +4,7 @@ members = [
     "crates/kilim-pencere",
     "crates/ucbirim-ayar",
     "crates/ucbirim-cekirdek",
+    "crates/ucbirim-devralma",
     "crates/ucbirim-kopru",
     "crates/ucbirim-tuval",
     "crates/ucbirim-arayuz",
