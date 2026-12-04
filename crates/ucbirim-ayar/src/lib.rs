@@ -54,9 +54,37 @@ pub enum SekmeKenarlikRengi {
     Akik,
 }
 
+/// Kullanıcı arayüzünün kayıtlı dili. Eski ayarlarda Türkçe korunur.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArayuzDili {
+    #[default]
+    Tr,
+    En,
+}
+
+impl ArayuzDili {
+    pub const fn metin<'a>(self, tr: &'a str, en: &'a str) -> &'a str {
+        match self {
+            Self::Tr => tr,
+            Self::En => en,
+        }
+    }
+
+    pub fn baglama_kur(self, ctx: &egui::Context) {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("kilim-ucbirim-dil"), self));
+    }
+
+    pub fn baglamdan(ctx: &egui::Context) -> Self {
+        ctx.data(|d| d.get_temp(egui::Id::unique("kilim-ucbirim-dil")))
+            .unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ayarlar {
+    pub arayuz_dili: ArayuzDili,
     pub yazi_tipi: String,
     /// Yerel Morpheus TR dosyası varsa yalnız sekme başlıklarında kullanır.
     pub morpheus_basliklar: bool,
@@ -89,6 +117,7 @@ pub struct Ayarlar {
 impl Default for Ayarlar {
     fn default() -> Self {
         Self {
+            arayuz_dili: ArayuzDili::Tr,
             yazi_tipi: "Cascadia Mono".into(),
             morpheus_basliklar: false,
             yazi_boyutu: 13.5,
@@ -272,6 +301,21 @@ fn kullanici_masaustu() -> Option<PathBuf> {
 #[cfg(test)]
 mod sinama {
     use super::*;
+
+    #[test]
+    fn eski_ayar_turkce_kalir_ve_ingilizce_kalici_olur() {
+        let eski: Ayarlar = toml::from_str("yazi_tipi = 'İşler'").unwrap();
+        assert_eq!(eski.arayuz_dili, ArayuzDili::Tr);
+        let ingilizce = Ayarlar {
+            arayuz_dili: ArayuzDili::En,
+            ..eski
+        };
+        let toml = toml::to_string_pretty(&ingilizce).unwrap();
+        assert!(toml.contains("arayuz_dili = \"en\""));
+        let geri: Ayarlar = toml::from_str(&toml).unwrap();
+        assert_eq!(geri.arayuz_dili, ArayuzDili::En);
+        assert_eq!(geri.yazi_tipi, "İşler");
+    }
 
     #[test]
     fn dizin_yer_imleri_kalicidir_ve_bozuk_dosya_ezilmez() {

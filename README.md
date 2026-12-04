@@ -83,6 +83,8 @@ Liste `ucbirim.toml` yanında `dizin-yer-imleri.toml` dosyasında ayrı saklanı
 
 ### Ayarlar ve yerel yazı tipleri
 
+**Arayüz Dili / Interface Language:** Ayarlar’da **Türkçe** veya **English** seçin; `Ctrl+S` ile kalıcı yapın. Eski ayarlar Türkçe kalır. Kabuk çıktısı ve köprü komutları bu seçime göre değiştirilmez.
+
 Windows’ta tercihler `%APPDATA%/kilim-ucbirim/ucbirim.toml` altında tutulur. Ayarlar açıkken `Ctrl+S` kaydeder. Monospace yazı tipi terminal ızgarasına uygulanır. İsteğe bağlı **Morpheus Türkçe** ise yalnız sekme başlıkları içindir: kullanma hakkınız olan `MORPHEUS-TR.ttf` dosyasını aynı ayar klasörünün altındaki `fontlar/` dizinine koyup uygulamayı yeniden açın ve seçeneği Ayarlar’dan etkinleştirin. Morpheus ikiliye ve depoya dahil edilmez.
 
 ## Kurulum

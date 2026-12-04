@@ -1,6 +1,7 @@
 //! Piksel-hizalı (`%125` DPI net) uçbirim tuval çizicisi, fare seçimi, sürükle-bırak ve OSC 7 yol çubuğu.
 
 use crate::bolme::{BolmeDugumu, BolmeYonu};
+use crate::girdi::{TekerlekBiriktirici, TekerlekHedefi, tekerlek_hedefi};
 use crate::kutu_glifi::kutu_glifi_ciz;
 use crate::renk::UcbirimRenkleri;
 use egui::{
@@ -10,7 +11,7 @@ use egui::{
 use kilim_pencere::{TasarimPaleti, piksele_yuvarla};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use ucbirim_ayar::{Ayarlar, Eylem, KisayolAyarlari};
+use ucbirim_ayar::{ArayuzDili, Ayarlar, Eylem, KisayolAyarlari};
 use ucbirim_cekirdek::alacritty_terminal::grid::Scroll;
 use ucbirim_cekirdek::alacritty_terminal::index::{Point, Side};
 use ucbirim_cekirdek::alacritty_terminal::selection::SelectionType;
@@ -92,9 +93,11 @@ pub fn bolme_agacini_ciz(
     imlec: &mut ImlecDurumu,
     arama_eslesmeleri: &[Match],
     etkin_eslesme: Option<usize>,
+    tekerlek_kapali: bool,
     eylem_cikti: &mut Option<TuvalEylemi>,
 ) {
     let toplam = ui.available_rect_before_wrap();
+    let tekerlek = tekerlek_girdisini_al(ui.ctx(), tekerlek_kapali);
     agac_ic(
         ui,
         dugum,
@@ -105,6 +108,7 @@ pub fn bolme_agacini_ciz(
         imlec,
         arama_eslesmeleri,
         etkin_eslesme,
+        &tekerlek,
         eylem_cikti,
     );
 }
@@ -120,6 +124,7 @@ fn agac_ic(
     imlec: &mut ImlecDurumu,
     arama_eslesmeleri: &[Match],
     etkin_eslesme: Option<usize>,
+    tekerlek: &[KonumluTekerlek],
     eylem_cikti: &mut Option<TuvalEylemi>,
 ) {
     match dugum {
@@ -138,6 +143,7 @@ fn agac_ic(
                 imlec,
                 if odakli { arama_eslesmeleri } else { &[] },
                 if odakli { etkin_eslesme } else { None },
+                tekerlek,
                 eylem_cikti,
             );
             if tiklandi {
@@ -212,6 +218,7 @@ fn agac_ic(
                 imlec,
                 arama_eslesmeleri,
                 etkin_eslesme,
+                tekerlek,
                 eylem_cikti,
             );
             agac_ic(
@@ -224,6 +231,7 @@ fn agac_ic(
                 imlec,
                 arama_eslesmeleri,
                 etkin_eslesme,
+                tekerlek,
                 eylem_cikti,
             );
         }
@@ -241,6 +249,7 @@ fn yaprak_ciz(
     imlec: &mut ImlecDurumu,
     arama_eslesmeleri: &[Match],
     etkin_eslesme: Option<usize>,
+    tekerlek: &[KonumluTekerlek],
     eylem_cikti: &mut Option<TuvalEylemi>,
 ) -> bool {
     oturum.uyanma_temizle();
@@ -314,23 +323,15 @@ fn yaprak_ciz(
         }
     }
 
-    // Fare tekerleği kaydırma
-    if cevap.hovered() {
-        let kayma = ui.ctx().input(|i| i.smooth_scroll_delta.y);
-        if kayma.abs() >= 1.0 {
-            let satir_delta = (kayma / hucre_h).round() as i32;
-            if satir_delta != 0 {
-                oturum.kaydir(Scroll::Delta(satir_delta));
-            }
-        }
-    }
+    let hucreyi_bul = |pos: Pos2| {
+        let x = ((pos.x - ic_alan.left()).max(0.0) / hucre_w).floor() as usize;
+        let y = ((pos.y - ic_alan.top()).max(0.0) / hucre_h).floor() as usize;
+        (y.min(satir - 1), x.min(sutun - 1))
+    };
 
     // Fare seçimi (tek tık sürükle, çift tık sözcük, üçlü tık satır)
     let nokta_coz = |pos: Pos2, offset: usize| -> (Point, Side) {
-        let x = ((pos.x - ic_alan.left()).max(0.0) / hucre_w).floor() as usize;
-        let y = ((pos.y - ic_alan.top()).max(0.0) / hucre_h).floor() as usize;
-        let col = x.min(sutun.saturating_sub(1));
-        let row = y.min(satir.saturating_sub(1));
+        let (row, col) = hucreyi_bul(pos);
         let hucre_x = pos.x - (ic_alan.left() + col as f32 * hucre_w);
         let taraf = if hucre_x < hucre_w * 0.5 {
             Side::Left
@@ -375,6 +376,8 @@ fn yaprak_ciz(
         }
     });
 
+    tekerlegi_isle(&cevap, oturum, tekerlek, hucre_h, satir, hucreyi_bul);
+
     // Izgarayı çiz
     if ui.is_rect_visible(ic_alan) {
         let imlec_gorunur = imlec.guncelle_ve_goster(ui.ctx(), ayar.imlec_yanip_sonsun, odakli);
@@ -408,6 +411,231 @@ fn yaprak_ciz(
     }
 
     tiklandi
+}
+
+struct KonumluTekerlek {
+    konum: Pos2,
+    birim: egui::MouseWheelUnit,
+    delta: f32,
+    faz: egui::TouchPhase,
+    tuslar: egui::Modifiers,
+}
+
+fn tekerlek_girdisini_al(ctx: &egui::Context, kapali: bool) -> Vec<KonumluTekerlek> {
+    if ctx.current_pass_index() != 0 {
+        return Vec::new();
+    }
+    let id = egui::Id::unique("tuval-onceki-isaretci");
+    let onceki = ctx.data(|d| d.get_temp::<Pos2>(id));
+    let kapali = kapali || egui::Popup::is_any_open(ctx);
+    let (son, tekerlek) = ctx.input(|i| {
+        if !i.focused {
+            return (None, Vec::new());
+        }
+        let son = i.pointer.hover_pos();
+        if kapali {
+            return (son, Vec::new());
+        }
+        (son, tekerlek_konumlarini_bul(&i.events, onceki))
+    });
+    ctx.data_mut(|d| {
+        if let Some(son) = son {
+            d.insert_temp(id, son);
+        } else {
+            d.remove::<Pos2>(id);
+        }
+    });
+    tekerlek
+}
+
+// Yumuşatılmış delta sonraki karelerde de akar ve olayın konumunu taşımaz.
+fn tekerlek_konumlarini_bul(
+    olaylar: &[egui::Event],
+    mut konum: Option<Pos2>,
+) -> Vec<KonumluTekerlek> {
+    let mut tekerlek = Vec::new();
+    for olay in olaylar {
+        match *olay {
+            // Aynı karede sağ tıktan sonra gelen tekerlek, yeni açılan menüye ait olabilir.
+            egui::Event::PointerButton {
+                button: egui::PointerButton::Secondary,
+                ..
+            } => break,
+            egui::Event::PointerMoved(pos) | egui::Event::PointerButton { pos, .. } => {
+                konum = Some(pos)
+            }
+            egui::Event::PointerGone => konum = None,
+            egui::Event::MouseWheel {
+                unit,
+                delta,
+                phase,
+                modifiers,
+                ..
+            } => {
+                if let Some(konum) = konum {
+                    tekerlek.push(KonumluTekerlek {
+                        konum,
+                        birim: unit,
+                        delta: delta.y,
+                        faz: phase,
+                        tuslar: modifiers,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    tekerlek
+}
+
+fn tekerlegi_isle(
+    cevap: &egui::Response,
+    oturum: &BolmeOturumu,
+    olaylar: &[KonumluTekerlek],
+    hucre_h: f32,
+    satirlar: usize,
+    hucreyi_bul: impl Fn(Pos2) -> (usize, usize),
+) {
+    let ctx = &cevap.ctx;
+    if ctx.current_pass_index() != 0 {
+        return;
+    }
+    let id = egui::Id::unique(("tekerlek-kesri", oturum.id));
+    if !cevap.enabled() || egui::Popup::is_any_open(ctx) {
+        ctx.data_mut(|d| d.remove::<TekerlekBiriktirici>(id));
+        return;
+    }
+    let mut biriktirici = ctx
+        .data(|d| d.get_temp::<TekerlekBiriktirici>(id))
+        .unwrap_or_default();
+    for &KonumluTekerlek {
+        konum,
+        birim,
+        delta,
+        faz,
+        tuslar,
+    } in olaylar
+    {
+        if !cevap.interact_rect.contains(konum) || ctx.layer_id_at(konum) != Some(cevap.layer_id) {
+            biriktirici = TekerlekBiriktirici::default();
+            continue;
+        }
+        if matches!(faz, egui::TouchPhase::Start | egui::TouchPhase::Cancel) {
+            biriktirici = TekerlekBiriktirici::default();
+        }
+        if delta == 0.0 || faz == egui::TouchPhase::Cancel {
+            continue;
+        }
+        let (kip, gecmiste) = {
+            let term = oturum.term.lock();
+            (*term.mode(), term.grid().display_offset() != 0)
+        };
+        let hedef = tekerlek_hedefi(kip, tuslar);
+        if !matches!(hedef, TekerlekHedefi::Fare(_)) && (tuslar.ctrl || tuslar.command) {
+            continue;
+        }
+        let adim = biriktirici.adimlar(hedef, tuslar, birim, delta, hucre_h, satirlar);
+        if adim == 0 {
+            continue;
+        }
+        match hedef {
+            TekerlekHedefi::Gecmis => oturum.kaydir(Scroll::Delta(adim)),
+            TekerlekHedefi::Fare(_) if gecmiste => {}
+            _ => {
+                let (satir, sutun) = hucreyi_bul(konum);
+                oturum.yazi_gonder(hedef.vt_yap(adim, tuslar, satir, sutun));
+            }
+        }
+    }
+    let uzerinde = cevap.hovered();
+    ctx.data_mut(|d| {
+        if uzerinde {
+            d.insert_temp(id, biriktirici);
+        } else {
+            d.remove::<TekerlekBiriktirici>(id);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tekerlek_sinamasi {
+    use super::*;
+    use egui::{Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, RawInput, TouchPhase};
+
+    fn tekerlek() -> Event {
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, 1.0),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn sag_tiktan_sonraki_tekerlek_oturuma_gitmez() {
+        let konum = pos2(40.0, 50.0);
+        let sag_tik = Event::PointerButton {
+            pos: konum,
+            button: egui::PointerButton::Secondary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        };
+        assert_eq!(
+            tekerlek_konumlarini_bul(&[tekerlek(), sag_tik, tekerlek()], Some(konum)).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn tekerlek_kare_sonundaki_bolmeye_kaymaz_ve_modaldayken_alinmaz() {
+        let ctx = Context::default();
+        let sol = pos2(40.0, 50.0);
+        let sag = pos2(340.0, 50.0);
+        ctx.run_ui(
+            RawInput {
+                events: vec![Event::PointerMoved(sol)],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(tekerlek_girdisini_al(ui.ctx(), false).is_empty());
+            },
+        )
+        .textures_delta
+        .clear();
+        ctx.run_ui(
+            RawInput {
+                events: vec![
+                    tekerlek(),
+                    Event::PointerMoved(sag),
+                    tekerlek(),
+                    Event::PointerGone,
+                    tekerlek(),
+                ],
+                ..Default::default()
+            },
+            |ui| {
+                let olaylar = tekerlek_girdisini_al(ui.ctx(), false);
+                assert_eq!(
+                    olaylar.iter().map(|olay| olay.konum).collect::<Vec<_>>(),
+                    [sol, sag]
+                );
+            },
+        )
+        .textures_delta
+        .clear();
+        ctx.run_ui(
+            RawInput {
+                events: vec![Event::PointerMoved(sol), tekerlek()],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(tekerlek_girdisini_al(ui.ctx(), true).is_empty());
+            },
+        )
+        .textures_delta
+        .clear();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -588,43 +816,71 @@ fn baglam_menusu_ciz(
 ) -> bool {
     let secim_var = oturum.secili_metin().is_some_and(|s| !s.is_empty());
     let mut tiklandi = false;
+    let dil = ArayuzDili::baglamdan(ui.ctx());
 
     if ui
-        .add_enabled(secim_var, egui::Button::new("Kopyala\tCtrl+Shift+C"))
+        .add_enabled(
+            secim_var,
+            egui::Button::new(format!("{}\tCtrl+Shift+C", dil.metin("Kopyala", "Copy"))),
+        )
         .clicked()
     {
         *eylem_cikti = Some(TuvalEylemi::Kopyala);
         tiklandi = true;
     }
-    if ui.button("Yapıştır\tCtrl+Shift+V").clicked() {
+    if ui
+        .button(format!("{}\tCtrl+Shift+V", dil.metin("Yapıştır", "Paste")))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::Yapistir);
         tiklandi = true;
     }
     if ui
-        .button(kisayollar.ipucu("Tümünü Seç", Eylem::TumunuSec))
+        .button(kisayollar.ipucu(dil.metin("Tümünü Seç", "Select All"), Eylem::TumunuSec))
         .clicked()
     {
         *eylem_cikti = Some(TuvalEylemi::TumunuSec);
         tiklandi = true;
     }
     if ui
-        .button(kisayollar.ipucu("Ekranı Temizle", Eylem::EkraniTemizle))
+        .button(kisayollar.ipucu(
+            dil.metin("Ekranı Temizle", "Clear Screen"),
+            Eylem::EkraniTemizle,
+        ))
         .clicked()
     {
         *eylem_cikti = Some(TuvalEylemi::EkraniTemizle);
         tiklandi = true;
     }
     ui.separator();
-    if ui.button("Yatay Böl\tAlt+Shift+-").clicked() {
+    if ui
+        .button(format!(
+            "{}\tAlt+Shift+-",
+            dil.metin("Yatay Böl", "Split Horizontally")
+        ))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::YatayBol);
         tiklandi = true;
     }
-    if ui.button("Dikey Böl\tAlt+Shift++").clicked() {
+    if ui
+        .button(format!(
+            "{}\tAlt+Shift++",
+            dil.metin("Dikey Böl", "Split Vertically")
+        ))
+        .clicked()
+    {
         *eylem_cikti = Some(TuvalEylemi::DikeyBol);
         tiklandi = true;
     }
     if ui
-        .button(kisayollar.ipucu("Aynı Dizinde Yeni Sekme Aç", Eylem::YeniSekme))
+        .button(kisayollar.ipucu(
+            dil.metin(
+                "Aynı Dizinde Yeni Sekme Aç",
+                "Open New Tab in Same Directory",
+            ),
+            Eylem::YeniSekme,
+        ))
         .clicked()
     {
         *eylem_cikti = Some(TuvalEylemi::AyniDizindeYeniSekme(cwd.to_path_buf()));
@@ -632,21 +888,36 @@ fn baglam_menusu_ciz(
     }
     ui.separator();
     if ui
-        .button(kisayollar.ipucu("Çalışma Dizinini Değiştir…", Eylem::DizinDegistir))
+        .button(kisayollar.ipucu(
+            dil.metin("Çalışma Dizinini Değiştir…", "Change Working Directory…"),
+            Eylem::DizinDegistir,
+        ))
         .clicked()
     {
         *eylem_cikti = Some(TuvalEylemi::CalismaDizininiDegistir);
         tiklandi = true;
     }
     if ui
-        .button(kisayollar.ipucu("Geçerli Dizini Windows Gezgini’nde Aç", Eylem::GezgindeAc))
+        .button(kisayollar.ipucu(
+            dil.metin(
+                "Geçerli Dizini Windows Gezgini’nde Aç",
+                "Open Current Directory in File Explorer",
+            ),
+            Eylem::GezgindeAc,
+        ))
         .clicked()
     {
         *eylem_cikti = Some(TuvalEylemi::GezgindeAc(cwd.to_path_buf()));
         tiklandi = true;
     }
     if ui
-        .button(kisayollar.ipucu("Geçerli Dizin Yolunu Panoya Al", Eylem::DizinYoluKopyala))
+        .button(kisayollar.ipucu(
+            dil.metin(
+                "Geçerli Dizin Yolunu Panoya Al",
+                "Copy Current Directory Path",
+            ),
+            Eylem::DizinYoluKopyala,
+        ))
         .clicked()
     {
         *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));
@@ -665,6 +936,7 @@ fn yol_cubugunu_ciz(
     eylem_cikti: &mut Option<TuvalEylemi>,
     kisayollar: &KisayolAyarlari,
 ) {
+    let dil = ArayuzDili::baglamdan(ui.ctx());
     let mut alt = ui.new_child(egui::UiBuilder::new().max_rect(alan));
     Frame::NONE
         .fill(palet.zem)
@@ -674,10 +946,14 @@ fn yol_cubugunu_ciz(
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if ui
-                    .small_button("Yer İmleri")
-                    .on_hover_text(
-                        kisayollar.ipucu("Kayıtlı dizinlerden oturum aç", Eylem::DizinYerImleri),
-                    )
+                    .small_button(dil.metin("Yer İmleri", "Bookmarks"))
+                    .on_hover_text(kisayollar.ipucu(
+                        dil.metin(
+                            "Kayıtlı dizinlerden oturum aç",
+                            "Open a session from saved directories",
+                        ),
+                        Eylem::DizinYerImleri,
+                    ))
                     .clicked()
                 {
                     *eylem_cikti = Some(TuvalEylemi::DizinYerImleriniAc);
@@ -687,11 +963,14 @@ fn yol_cubugunu_ciz(
                     egui::WidgetInfo::labeled(
                         egui::Role::Button,
                         ui.is_enabled(),
-                        "Bu dizini kaydet",
+                        dil.metin("Bu dizini kaydet", "Save this directory"),
                     )
                 });
                 if kaydet
-                    .on_hover_text(kisayollar.ipucu("Bu dizini kaydet", Eylem::DiziniYerImineEkle))
+                    .on_hover_text(kisayollar.ipucu(
+                        dil.metin("Bu dizini kaydet", "Save this directory"),
+                        Eylem::DiziniYerImineEkle,
+                    ))
                     .clicked()
                 {
                     *eylem_cikti = Some(TuvalEylemi::DiziniYerImineEkle(cwd.to_path_buf()));
@@ -699,7 +978,10 @@ fn yol_cubugunu_ciz(
                 if let Some(ust) = cwd.parent()
                     && ui
                         .small_button("↑")
-                        .on_hover_text(kisayollar.ipucu("Üst dizine geç", Eylem::UstDizineGec))
+                        .on_hover_text(kisayollar.ipucu(
+                            dil.metin("Üst dizine geç", "Go to parent directory"),
+                            Eylem::UstDizineGec,
+                        ))
                         .clicked()
                 {
                     let yol = yolu_alintila(ust, oturum.kabuk_turu());
@@ -729,7 +1011,11 @@ fn yol_cubugunu_ciz(
                         .frame(false),
                     )
                     .on_hover_text(kisayollar.ipucu(
-                        &format!("{} — Dizin yolunu kopyala", cwd.display()),
+                        &format!(
+                            "{} — {}",
+                            cwd.display(),
+                            dil.metin("Dizin yolunu kopyala", "Copy directory path")
+                        ),
                         Eylem::DizinYoluKopyala,
                     ))
                     .clicked()
@@ -738,19 +1024,21 @@ fn yol_cubugunu_ciz(
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .small_button("Aç")
-                        .on_hover_text(
-                            kisayollar.ipucu("Windows Gezgini'nde aç", Eylem::GezgindeAc),
-                        )
+                        .small_button(dil.metin("Aç", "Open"))
+                        .on_hover_text(kisayollar.ipucu(
+                            dil.metin("Windows Gezgini'nde aç", "Open in File Explorer"),
+                            Eylem::GezgindeAc,
+                        ))
                         .clicked()
                     {
                         *eylem_cikti = Some(TuvalEylemi::GezgindeAc(cwd.to_path_buf()));
                     }
                     if ui
-                        .small_button("Kopyala")
-                        .on_hover_text(
-                            kisayollar.ipucu("Dizin yolunu kopyala", Eylem::DizinYoluKopyala),
-                        )
+                        .small_button(dil.metin("Kopyala", "Copy"))
+                        .on_hover_text(kisayollar.ipucu(
+                            dil.metin("Dizin yolunu kopyala", "Copy directory path"),
+                            Eylem::DizinYoluKopyala,
+                        ))
                         .clicked()
                     {
                         *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));

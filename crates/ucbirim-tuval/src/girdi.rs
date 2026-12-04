@@ -1,7 +1,107 @@
-//! `egui` klavye olaylarını `alacritty_terminal` / ConPTY VT kaçış dizilerine çevirir.
+//! `egui` klavye ve tekerlek olaylarını `alacritty_terminal` / ConPTY girdisine çevirir.
 
-use egui::{Event, Key, Modifiers};
+use egui::{Event, Key, Modifiers, MouseWheelUnit};
 use ucbirim_cekirdek::alacritty_terminal::term::TermMode;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TekerlekHedefi {
+    Gecmis,
+    Fare(TermMode),
+    Ok,
+}
+
+pub(super) fn tekerlek_hedefi(modlar: TermMode, m: Modifiers) -> TekerlekHedefi {
+    if m.shift {
+        TekerlekHedefi::Gecmis
+    } else if modlar.intersects(TermMode::MOUSE_MODE) {
+        TekerlekHedefi::Fare(modlar & (TermMode::SGR_MOUSE | TermMode::UTF8_MOUSE))
+    } else if modlar.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+        TekerlekHedefi::Ok
+    } else {
+        TekerlekHedefi::Gecmis
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct TekerlekBiriktirici {
+    son_girdi: Option<(TekerlekHedefi, Modifiers)>,
+    kalan: f32,
+}
+
+impl TekerlekBiriktirici {
+    pub(super) fn adimlar(
+        &mut self,
+        hedef: TekerlekHedefi,
+        m: Modifiers,
+        birim: MouseWheelUnit,
+        delta: f32,
+        hucre_h: f32,
+        satirlar: usize,
+    ) -> i32 {
+        if self.son_girdi != Some((hedef, m)) {
+            self.kalan = 0.0;
+            self.son_girdi = Some((hedef, m));
+        }
+        if !delta.is_finite() {
+            return 0;
+        }
+        let carpan = match birim {
+            MouseWheelUnit::Point => 1.0 / hucre_h,
+            MouseWheelUnit::Line if matches!(hedef, TekerlekHedefi::Fare(_)) => 1.0,
+            MouseWheelUnit::Line => 3.0,
+            MouseWheelUnit::Page => satirlar as f32,
+        };
+        let toplam = self.kalan + delta * carpan;
+        if !toplam.is_finite() {
+            return 0;
+        }
+        self.kalan = toplam.fract();
+        toplam as i32
+    }
+}
+
+impl TekerlekHedefi {
+    pub(super) fn vt_yap(self, adim: i32, m: Modifiers, satir: usize, sutun: usize) -> Vec<u8> {
+        if adim == 0 {
+            return Vec::new();
+        }
+        let sekans = match self {
+            Self::Fare(kip) => {
+                let kod =
+                    if adim > 0 { 64 } else { 65 } + 8 * u8::from(m.alt) + 16 * u8::from(m.ctrl);
+                fare_raporu(kip, kod, satir, sutun)
+            }
+            // xterm/Alacritty alternatif kaydırmada DECCKM'den bağımsız SS3 yollar.
+            Self::Ok => if adim > 0 { b"\x1bOA" } else { b"\x1bOB" }.to_vec(),
+            Self::Gecmis => return Vec::new(),
+        };
+        // Tek bir aşırı büyük deltada PTY kuyruğunu sınırsız büyütme.
+        sekans.repeat(adim.unsigned_abs().min(256) as usize)
+    }
+}
+
+fn fare_raporu(kip: TermMode, kod: u8, satir: usize, sutun: usize) -> Vec<u8> {
+    if kip.contains(TermMode::SGR_MOUSE) {
+        return format!("\x1b[<{kod};{};{}M", sutun + 1, satir + 1).into_bytes();
+    }
+
+    let utf8 = kip.contains(TermMode::UTF8_MOUSE);
+    let sinir = if utf8 { 2015 } else { 223 };
+    if sutun >= sinir || satir >= sinir {
+        return Vec::new();
+    }
+    let mut rapor = vec![b'\x1b', b'[', b'M', 32 + kod];
+    for konum in [sutun + 33, satir + 33] {
+        if utf8 {
+            if let Some(c) = char::from_u32(konum as u32) {
+                rapor.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+            }
+        } else {
+            rapor.push(konum as u8);
+        }
+    }
+    rapor
+}
 
 /// `egui::Event` listesinden tüketilmemiş tuş/metin olaylarını VT baytlarına çevirir.
 pub fn olaylari_vt_yap(olaylar: &[Event], modlar: TermMode) -> Vec<u8> {
@@ -222,6 +322,70 @@ fn harf_karakteri(tus: Key, shift: bool) -> Option<char> {
 #[cfg(test)]
 mod sinama {
     use super::*;
+    use ucbirim_cekirdek::alacritty_terminal::{
+        Term, event::VoidListener, term::Config, vte::ansi::Processor,
+    };
+    use ucbirim_cekirdek::pty::IzgaraBoyutu;
+
+    #[test]
+    fn tekerlek_uygulamanin_actigi_kipe_gider() {
+        let boyut = IzgaraBoyutu {
+            sutun: 80,
+            satir: 24,
+        };
+        let mut term = Term::new(Config::default(), &boyut, VoidListener);
+        let mut vt: Processor = Processor::new();
+        let tuslar = Modifiers::NONE;
+        assert_eq!(
+            tekerlek_hedefi(*term.mode(), tuslar),
+            TekerlekHedefi::Gecmis
+        );
+
+        vt.advance(&mut term, b"\x1b[?1049h");
+        let hedef = tekerlek_hedefi(*term.mode(), tuslar);
+        assert_eq!(hedef.vt_yap(1, tuslar, 2, 4), b"\x1bOA");
+        assert_eq!(hedef.vt_yap(-2, tuslar, 2, 4), b"\x1bOB\x1bOB");
+
+        vt.advance(&mut term, b"\x1b[?1000h\x1b[?1006h");
+        let hedef = tekerlek_hedefi(*term.mode(), tuslar);
+        assert_eq!(hedef.vt_yap(1, tuslar, 2, 4), b"\x1b[<64;5;3M");
+        assert_eq!(hedef.vt_yap(-1, Modifiers::ALT, 0, 1), b"\x1b[<73;2;1M");
+        assert_eq!(
+            tekerlek_hedefi(*term.mode(), Modifiers::SHIFT),
+            TekerlekHedefi::Gecmis
+        );
+
+        vt.advance(&mut term, b"\x1b[?1000l\x1b[?1006l\x1b[?1007l");
+        assert_eq!(
+            tekerlek_hedefi(*term.mode(), tuslar),
+            TekerlekHedefi::Gecmis
+        );
+    }
+
+    #[test]
+    fn eski_fare_bicimleri_koordinat_sinirini_asmaz() {
+        let m = Modifiers::NONE;
+        let x10 = tekerlek_hedefi(TermMode::MOUSE_REPORT_CLICK, m);
+        assert_eq!(x10.vt_yap(1, m, 0, 222), b"\x1b[M`\xff!");
+        assert!(x10.vt_yap(1, m, 0, 223).is_empty());
+        let utf8 = tekerlek_hedefi(TermMode::MOUSE_DRAG | TermMode::UTF8_MOUSE, m);
+        assert_eq!(utf8.vt_yap(-1, m, 95, 2014), b"\x1b[Ma\xdf\xbf\xc2\x80");
+        assert!(utf8.vt_yap(-1, m, 2015, 0).is_empty());
+    }
+
+    #[test]
+    fn tekerlek_kesirleri_birikir_ve_hedef_degistiginde_sifirlanir() {
+        let mut tekerlek = TekerlekBiriktirici::default();
+        let fare = TekerlekHedefi::Fare(TermMode::SGR_MOUSE);
+        let mut adim =
+            |hedef, birim, delta| tekerlek.adimlar(hedef, Modifiers::NONE, birim, delta, 16.0, 24);
+        assert_eq!(adim(fare, MouseWheelUnit::Line, 1.0), 1);
+        assert_eq!(adim(fare, MouseWheelUnit::Point, -7.0), 0);
+        assert_eq!(adim(fare, MouseWheelUnit::Point, -9.0), -1);
+        assert_eq!(adim(fare, MouseWheelUnit::Point, 12.0), 0);
+        assert_eq!(adim(TekerlekHedefi::Gecmis, MouseWheelUnit::Point, 4.0), 0);
+        assert_eq!(adim(TekerlekHedefi::Gecmis, MouseWheelUnit::Line, 1.0), 3);
+    }
 
     #[test]
     fn cli_kontrol_tuslari_dogru_uretir() {

@@ -35,6 +35,30 @@ fn ucbirim_arayuzu_ve_sekme_cubugu_baslar() {
 }
 
 #[test]
+fn ingilizce_baglamda_yapistirma_onayi_ingilizce_acilir() {
+    let analiz = yapistirma_analiz_et("echo ilk\necho ikinci", true);
+    let mut font_hazir = false;
+    let mut harness = Harness::builder()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            move |ui, _s: &mut ()| {
+                let ctx = ui.ctx().clone();
+                if !font_hazir {
+                    kilim_pencere::inter_yazilarini_kur(&ctx);
+                    font_hazir = true;
+                }
+                ucbirim_ayar::ArayuzDili::En.baglama_kur(&ctx);
+                let p = kilim_pencere::TasarimPaleti::baglamdan(&ctx);
+                let _ = yapistirma_onayi_ciz(&ctx, &analiz, &p);
+            },
+            (),
+        );
+    harness.run();
+    let _ = harness.get_by_label("Paste as Single Line");
+    let _ = harness.get_by_label("Paste as Is");
+}
+
+#[test]
 fn cok_satirli_yapistirma_onay_kutusu_uc_secenek_sunar() {
     let analiz = yapistirma_analiz_et("echo ilk\necho ikinci", true);
     assert!(analiz.onay_gerekli);

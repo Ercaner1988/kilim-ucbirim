@@ -6,7 +6,7 @@ use egui::{
 };
 use kilim_pencere::{Agirlik, PencereDenetimi, TasarimPaleti, piksele_yuvarla, yazi_tipi};
 use kilim_tema::{Boncuk, PencereDugmesi, boncuk_dugme, pencere_dugmesi};
-use ucbirim_ayar::{Eylem, KisayolAyarlari, SekmeKenarlikRengi};
+use ucbirim_ayar::{ArayuzDili, Eylem, KisayolAyarlari, SekmeKenarlikRengi};
 use ucbirim_cekirdek::{KabukProfili, KabukTuru};
 use ucbirim_tuval::BolmeDugumu;
 
@@ -72,6 +72,7 @@ pub fn sekme_cubugunu_ciz(
     morpheus_basliklar: bool,
 ) -> Option<SekmeEylemi> {
     let mut eylem: Option<SekmeEylemi> = None;
+    let dil = ArayuzDili::baglamdan(ui.ctx());
     let ppp = ui.ctx().pixels_per_point();
     let satir_h = ui.available_height().max(30.0);
     let aile = ucbirim_tuval::morpheus_ailesi();
@@ -116,16 +117,18 @@ pub fn sekme_cubugunu_ciz(
                                     palet,
                                     ppp,
                                     kisayollar,
+                                    dil,
                                     morpheus.then_some(&aile),
                                 );
                                 let cevap = if idx < 9 {
-                                    cevap.on_hover_text(
-                                        kisayollar
-                                            .ipucu("Sekmeye geç", Eylem::SekmeyeGit(idx as u8 + 1)),
-                                    )
+                                    cevap.on_hover_text(kisayollar.ipucu(
+                                        dil.metin("Sekmeye geç", "Go to tab"),
+                                        Eylem::SekmeyeGit(idx as u8 + 1),
+                                    ))
                                 } else {
                                     cevap.on_hover_text(format!(
-                                        "Sekmeye geç ({} / {})",
+                                        "{} ({} / {})",
+                                        dil.metin("Sekmeye geç", "Go to tab"),
                                         kisayollar.etiket(Eylem::OncekiSekme),
                                         kisayollar.etiket(Eylem::SonrakiSekme)
                                     ))
@@ -156,11 +159,15 @@ pub fn sekme_cubugunu_ciz(
                                 cevap.context_menu(|ui| {
                                     for (etiket, buyruk, secim) in [
                                         (
-                                            "Yeniden Adlandır",
+                                            dil.metin("Yeniden Adlandır", "Rename"),
                                             Eylem::YenidenAdlandir,
                                             SekmeEylemi::YenidenAdlandirBaslat(idx),
                                         ),
-                                        ("Çoğalt", Eylem::SekmeCogalt, SekmeEylemi::Cogalt(idx)),
+                                        (
+                                            dil.metin("Çoğalt", "Duplicate"),
+                                            Eylem::SekmeCogalt,
+                                            SekmeEylemi::Cogalt(idx),
+                                        ),
                                     ] {
                                         if ui.button(kisayollar.ipucu(etiket, buyruk)).clicked() {
                                             eylem = Some(secim);
@@ -170,13 +177,16 @@ pub fn sekme_cubugunu_ciz(
                                     ui.separator();
                                     for (etiket, buyruk, etkin, secim) in [
                                         (
-                                            "Sağdakileri Kapat",
+                                            dil.metin(
+                                                "Sağdakileri Kapat",
+                                                "Close Tabs to the Right",
+                                            ),
                                             Eylem::SagdakileriKapat,
                                             sag_daki_var,
                                             SekmeEylemi::SagdakileriKapat(idx),
                                         ),
                                         (
-                                            "Diğerlerini Kapat",
+                                            dil.metin("Diğerlerini Kapat", "Close Other Tabs"),
                                             Eylem::DigerleriniKapat,
                                             baska_var,
                                             SekmeEylemi::DigerleriniKapat(idx),
@@ -220,12 +230,13 @@ pub fn sekme_cubugunu_ciz(
 
         // `+` yeni sekme boncuğu (firuze: yeni/olumlu eylem).
         let arti_r = boncuk_dugme(ui, Boncuk::Firuze, "+", 24.0);
-        arti_r.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Yeni sekme"));
+        let yeni_sekme = dil.metin("Yeni sekme", "New tab");
+        arti_r.widget_info(|| WidgetInfo::labeled(Role::Button, true, yeni_sekme));
         let etiket = kisayollar.etiket(Eylem::YeniSekme);
         let ipucu = if etiket.is_empty() {
-            "Yeni sekme".into()
+            yeni_sekme.into()
         } else {
-            format!("Yeni sekme ({etiket})")
+            format!("{yeni_sekme} ({etiket})")
         };
         let arti_r = arti_r
             .on_hover_text(ipucu)
@@ -236,7 +247,7 @@ pub fn sekme_cubugunu_ciz(
         }
 
         // `⌄` açılır kabuk ve içerik dizelgesi (2. görsel düzeni)
-        let menu_r = kabuk_acilir_menusu(ui, profiller, palet, &mut eylem, kisayollar);
+        let menu_r = kabuk_acilir_menusu(ui, profiller, palet, &mut eylem, kisayollar, dil);
         denetim.etkilesimli_ekle(menu_r.rect);
     });
 
@@ -245,7 +256,7 @@ pub fn sekme_cubugunu_ciz(
 
 #[rustfmt::skip]
 #[allow(clippy::too_many_arguments)]
-fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: f32, yukseklik: f32, kenarlik_rengi: SekmeKenarlikRengi, palet: &TasarimPaleti, ppp: f32, kisayollar: &KisayolAyarlari, baslik_ailesi: Option<&egui::FontFamily>) -> (egui::Response, bool) {
+fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: f32, yukseklik: f32, kenarlik_rengi: SekmeKenarlikRengi, palet: &TasarimPaleti, ppp: f32, kisayollar: &KisayolAyarlari, dil: ArayuzDili, baslik_ailesi: Option<&egui::FontFamily>) -> (egui::Response, bool) {
     let (rect, cevap) = ui.allocate_exact_size(vec2(genislik, yukseklik), Sense::click_and_drag());
     let r = piksele_yuvarla(rect, ppp);
     let kapat_rect = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(18.0, 18.0));
@@ -315,11 +326,17 @@ fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: 
                 pencere_dugmesi(ui, PencereDugmesi::Gizle, kapat_rect.width())
             })
             .inner;
-        kapat_cevap.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Sekmeyi kapat"));
+        kapat_cevap.widget_info(|| {
+            WidgetInfo::labeled(Role::Button, true, dil.metin("Sekmeyi kapat", "Close tab"))
+        });
         kapat_tiklandi = kapat_cevap.on_hover_text(if etkin {
-            kisayollar.ipucu("Etkin sekmeyi kapat", Eylem::SekmeKapat)
+            kisayollar.ipucu(dil.metin("Etkin sekmeyi kapat", "Close active tab"), Eylem::SekmeKapat)
         } else {
-            "Sekmeyi kapat (klavyeden önce sekmeye geç)".into()
+            dil.metin(
+                "Sekmeyi kapat (klavyeden önce sekmeye geç)",
+                "Close tab (switch to it first via keyboard)",
+            )
+            .into()
         }).clicked();
     }
     let _ = idx;
@@ -343,10 +360,17 @@ fn kabuk_acilir_menusu(
     palet: &TasarimPaleti,
     eylem: &mut Option<SekmeEylemi>,
     kisayollar: &KisayolAyarlari,
+    dil: ArayuzDili,
 ) -> egui::Response {
     // `⌄` dizelge boncuğu (kehribar: açılır menü/ikincil eylem).
     let dugme = boncuk_dugme(ui, Boncuk::Kehribar, "⌄", 24.0);
-    dugme.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Kabuk dizelgesi"));
+    dugme.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Button,
+            true,
+            dil.metin("Kabuk dizelgesi", "Shell panel"),
+        )
+    });
 
     let klavyeyle_ac = ui.ctx().data_mut(|d| {
         d.remove_temp::<bool>(egui::Id::unique("kabuk-dizelgesi-ac"))
@@ -388,19 +412,19 @@ fn kabuk_acilir_menusu(
                 for (boncuk, baslik, buyruk, secim) in [
                     (
                         Boncuk::Telkari,
-                        "Ayarlar",
+                        dil.metin("Ayarlar", "Settings"),
                         Eylem::Ayarlar,
                         SekmeEylemi::AyarlarAc,
                     ),
                     (
                         Boncuk::Lapis,
-                        "Buyruk Paleti",
+                        dil.metin("Buyruk Paleti", "Command Palette"),
                         Eylem::BuyrukPaleti,
                         SekmeEylemi::BuyrukPaletiAc,
                     ),
                     (
                         Boncuk::Sirma,
-                        "Hakkında",
+                        dil.metin("Hakkında", "About"),
                         Eylem::Hakkinda,
                         SekmeEylemi::HakkindaAc,
                     ),
@@ -419,7 +443,10 @@ fn kabuk_acilir_menusu(
     });
 
     dugme
-        .on_hover_text(kisayollar.ipucu("Kabuk ve yönetim dizelgesi", Eylem::KabukDizelgesi))
+        .on_hover_text(kisayollar.ipucu(
+            dil.metin("Kabuk ve yönetim dizelgesi", "Shell and management panel"),
+            Eylem::KabukDizelgesi,
+        ))
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 

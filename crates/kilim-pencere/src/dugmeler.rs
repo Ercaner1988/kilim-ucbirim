@@ -19,7 +19,31 @@ pub enum PencereTusu {
     Kapat,
 }
 
+fn baslik_dili_id() -> egui::Id {
+    egui::Id::unique("kilim-pencere-ingilizce")
+}
+
+/// Uygulamanın ortak başlık düğmelerinde İngilizce etiket kullanmasını sağlar.
+pub fn baslik_dili_ingilizce(ctx: &egui::Context, ingilizce: bool) {
+    ctx.data_mut(|d| d.insert_temp(baslik_dili_id(), ingilizce));
+}
+
+fn ingilizce_mi(ui: &Ui) -> bool {
+    ui.ctx()
+        .data(|d| d.get_temp(baslik_dili_id()))
+        .unwrap_or(false)
+}
+
 impl PencereTusu {
+    fn ingilizce_etiket(self, buyutulmus: bool) -> &'static str {
+        match self {
+            Self::Kucult => "Minimize",
+            Self::Buyut if buyutulmus => "Restore",
+            Self::Buyut => "Maximize",
+            Self::Kapat => "Close",
+        }
+    }
+
     pub fn etiket(self, buyutulmus: bool) -> &'static str {
         match self {
             Self::Kucult => "Simge durumuna küçült",
@@ -108,8 +132,12 @@ fn tek_windows_dugmesi(
     nc_durum: BaslikTusuDurumu,
 ) -> Response {
     let (rect, cevap) = ui.allocate_exact_size(boyut, Sense::click());
-    cevap
-        .widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), tus.etiket(buyutulmus)));
+    let etiket = if ingilizce_mi(ui) {
+        tus.ingilizce_etiket(buyutulmus)
+    } else {
+        tus.etiket(buyutulmus)
+    };
+    cevap.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), etiket));
 
     if ui.is_rect_visible(rect) {
         let ppp = ui.ctx().pixels_per_point();
@@ -139,7 +167,7 @@ fn tek_windows_dugmesi(
     }
 
     cevap
-        .on_hover_text(tus.etiket(buyutulmus))
+        .on_hover_text(etiket)
         .on_hover_cursor(CursorIcon::Default)
 }
 
@@ -248,7 +276,21 @@ fn boncuk_dugmeleri(ui: &mut Ui, yukseklik: f32, buyutulmus: bool) -> DugmeBolge
         };
         // Mavi (firuze) boncuk: tıklama Windows küçültmesi, sürükleme pencereyi taşır.
         // Görev çubuğu düğmesi olmayan uygulama (Nazar) kendi simgesinden geri getirir.
-        let kucult_r = kucult_r.on_hover_text("Simge durumuna küçült; sürükleyerek taşı");
+        let ingilizce = ingilizce_mi(ui);
+        let kucult_r = kucult_r.on_hover_text(if ingilizce {
+            "Minimize; drag to move the window"
+        } else {
+            "Simge durumuna küçült; sürükleyerek taşı"
+        });
+        if ingilizce {
+            for (r, etiket) in [
+                (&kucult_r, "Move window"),
+                (&buyut_r, PencereTusu::Buyut.ingilizce_etiket(buyutulmus)),
+                (&kapat_r, "Hide window"),
+            ] {
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), etiket));
+            }
+        }
 
         if kucult_r.drag_started() {
             bolgeler.surukle = true;

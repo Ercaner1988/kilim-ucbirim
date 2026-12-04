@@ -12,7 +12,9 @@ pub mod win32;
 
 pub use ayar::{KapatmaKarari, PencereDugmeStili, PencereYapilandirma, WgpuArkaUc};
 pub use cerceve::{KilimCerceve, KilimUygulama, PencereDenetimi};
-pub use dugmeler::{BaslikTusuDurumu, DUGME_GENISLIK, DugmeBolgeleri, PencereTusu};
+pub use dugmeler::{
+    BaslikTusuDurumu, DUGME_GENISLIK, DugmeBolgeleri, PencereTusu, baslik_dili_ingilizce,
+};
 pub use eframe;
 pub use tasarim::{
     Agirlik, BORDER_WIDTH, BatmisKagit, GAP_LG, GAP_MD, GAP_SM, GAP_XS, INSET_LG, INSET_MD,

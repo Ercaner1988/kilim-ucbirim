@@ -18,7 +18,7 @@ use pencereler::{
 };
 use sekme_cubugu::{Sekme, SekmeEylemi, sekme_cubugunu_ciz};
 use std::path::PathBuf;
-use ucbirim_ayar::{Ayarlar, DizinYerImleri, Eylem, TusBirlesimi};
+use ucbirim_ayar::{ArayuzDili, Ayarlar, DizinYerImleri, Eylem, TusBirlesimi};
 use ucbirim_cekirdek::alacritty_terminal::term::TermMode;
 use ucbirim_cekirdek::alacritty_terminal::term::search::Match;
 use ucbirim_cekirdek::{
@@ -197,6 +197,7 @@ impl UcbirimUygulamasi {
         let tercih = TemaTercihi::yukle(TEMA_ADI, varsayilan_tercih);
         let mut ayar = Ayarlar::yukle();
         ayar.sinirlari_duzelt();
+        ayar.arayuz_dili.baglama_kur(&cc.egui_ctx);
 
         yazilari_kur(&cc.egui_ctx, &ayar.yazi_tipi);
 
@@ -710,15 +711,26 @@ impl UcbirimUygulamasi {
                 self.yer_imleri = liste;
                 None
             }
-            Err(e) => Some(format!("Yer imleri okunamadı: {e}")),
+            Err(e) => Some(format!(
+                "{}: {e}",
+                self.ayar
+                    .arayuz_dili
+                    .metin("Yer imleri okunamadı", "Could not read bookmarks")
+            )),
         };
     }
 
     fn yer_imini_guncelle(&mut self, dizin: PathBuf, ekle: bool) {
         self.yer_imlerini_ac();
         if ekle && (!dizin.is_absolute() || !dizin.is_dir()) {
-            self.yer_imleri_mesaj =
-                Some(format!("Erişilebilir bir dizin değil: {}", dizin.display()));
+            self.yer_imleri_mesaj = Some(format!(
+                "{}: {}",
+                self.ayar.arayuz_dili.metin(
+                    "Erişilebilir bir dizin değil",
+                    "Not an accessible directory"
+                ),
+                dizin.display()
+            ));
             return;
         }
         self.yer_imleri_mesaj = match DizinYerImleri::guncelle(&dizin, ekle) {
@@ -726,20 +738,35 @@ impl UcbirimUygulamasi {
                 self.yer_imleri = liste;
                 Some(
                     if ekle {
-                        "Dizin kayıtlı."
+                        self.ayar
+                            .arayuz_dili
+                            .metin("Dizin kayıtlı.", "Directory saved.")
                     } else {
-                        "Yer imi kaldırıldı."
+                        self.ayar
+                            .arayuz_dili
+                            .metin("Yer imi kaldırıldı.", "Bookmark removed.")
                     }
                     .into(),
                 )
             }
-            Err(e) => Some(format!("Yer imleri kaydedilemedi: {e}")),
+            Err(e) => Some(format!(
+                "{}: {e}",
+                self.ayar
+                    .arayuz_dili
+                    .metin("Yer imleri kaydedilemedi", "Could not save bookmarks")
+            )),
         };
     }
 
     fn yer_iminde_sekme_ac(&mut self, ctx: &Context, dizin: PathBuf) {
         if !dizin.is_absolute() || !dizin.is_dir() {
-            self.yer_imleri_mesaj = Some(format!("Dizine erişilemiyor: {}", dizin.display()));
+            self.yer_imleri_mesaj = Some(format!(
+                "{}: {}",
+                self.ayar
+                    .arayuz_dili
+                    .metin("Dizine erişilemiyor", "Directory is unavailable"),
+                dizin.display()
+            ));
             return;
         }
         let mut profil = self.varsayilan_profil();
@@ -751,7 +778,13 @@ impl UcbirimUygulamasi {
         if self.sekmeler.len() > onceki {
             self.yer_imleri_acik = false;
         } else {
-            self.yer_imleri_mesaj = Some(format!("Bu dizinde oturum başlatılamadı: {etiket}"));
+            self.yer_imleri_mesaj = Some(format!(
+                "{}: {etiket}",
+                self.ayar.arayuz_dili.metin(
+                    "Bu dizinde oturum başlatılamadı",
+                    "Could not start a session in this directory"
+                )
+            ));
         }
     }
 
@@ -878,11 +911,13 @@ impl UcbirimUygulamasi {
         if !self.arama_acik {
             return;
         }
+        let dil = self.ayar.arayuz_dili;
         let mut kapansin = false;
         let arama_onceki = ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Enter));
         let arama_sonraki =
             !arama_onceki && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
-        Window::new("Geçmişte Ara")
+        Window::new(dil.metin("Geçmişte Ara", "Search History"))
+            .id(egui::Id::unique("ucbirim-gecmis-arama"))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -895,7 +930,7 @@ impl UcbirimUygulamasi {
                     let _ = kilim_tema::boncuk_dugme(ui, kilim_tema::Boncuk::Nazar, "", 18.0);
                     let r = ui.add(
                         TextEdit::singleline(&mut self.arama_sorgu)
-                            .hint_text("Uçbirimde ara…")
+                            .hint_text(dil.metin("Uçbirimde ara…", "Search terminal…"))
                             .desired_width(160.0),
                     );
                     r.request_focus();
@@ -923,7 +958,10 @@ impl UcbirimUygulamasi {
 
                     if ui
                         .small_button("↑")
-                        .on_hover_text("Önceki eşleşme (Shift+Enter)")
+                        .on_hover_text(dil.metin(
+                            "Önceki eşleşme (Shift+Enter)",
+                            "Previous match (Shift+Enter)",
+                        ))
                         .clicked()
                         || arama_onceki
                     {
@@ -931,13 +969,18 @@ impl UcbirimUygulamasi {
                     }
                     if ui
                         .small_button("↓")
-                        .on_hover_text("Sonraki eşleşme (Enter)")
+                        .on_hover_text(dil.metin("Sonraki eşleşme (Enter)", "Next match (Enter)"))
                         .clicked()
                         || arama_sonraki
                     {
                         self.arama_git(true);
                     }
-                    if kapatma_boncugu(ui, "gecmis-arama-kapat", "Aramayı kapat (Esc)").clicked()
+                    if kapatma_boncugu(
+                        ui,
+                        "gecmis-arama-kapat",
+                        dil.metin("Aramayı kapat (Esc)", "Close search (Esc)"),
+                    )
+                    .clicked()
                         || ui.input(|i| i.key_pressed(Key::Escape))
                     {
                         kapansin = true;
@@ -959,15 +1002,26 @@ impl UcbirimUygulamasi {
         if self.ayar.kopru_etkin && self.kopru.is_none() {
             match KopruDurumu::baslat() {
                 Ok(k) => {
-                    self.ayar_durum_mesaji =
-                        Some(format!("Komut köprüsü açık: 127.0.0.1:{}", k.port()));
+                    self.ayar_durum_mesaji = Some(format!(
+                        "{}: 127.0.0.1:{}",
+                        self.ayar
+                            .arayuz_dili
+                            .metin("Komut köprüsü açık", "Command bridge enabled"),
+                        k.port()
+                    ));
                     self.kopru = Some(k);
                     self.kopru_son_tazeleme = None;
                 }
                 Err(e) => {
                     // Açılamıyorsa her karede yeniden denemeyelim.
                     self.ayar.kopru_etkin = false;
-                    self.ayar_durum_mesaji = Some(format!("Komut köprüsü açılamadı: {e}"));
+                    self.ayar_durum_mesaji = Some(format!(
+                        "{}: {e}",
+                        self.ayar.arayuz_dili.metin(
+                            "Komut köprüsü açılamadı",
+                            "Could not start the command bridge"
+                        )
+                    ));
                     let _ = self.ayar.kaydet();
                 }
             }
@@ -998,6 +1052,7 @@ impl KilimUygulama for UcbirimUygulamasi {
     }
 
     fn ust_cubuk(&mut self, ui: &mut Ui, denetim: &mut PencereDenetimi) {
+        kilim_pencere::baslik_dili_ingilizce(ui.ctx(), self.ayar.arayuz_dili == ArayuzDili::En);
         let palet = TasarimPaleti::baglamdan(ui.ctx());
         if let Some(eylem) = sekme_cubugunu_ciz(
             ui,
@@ -1025,6 +1080,7 @@ impl KilimUygulama for UcbirimUygulamasi {
 
         let palet = TasarimPaleti::baglamdan(&ctx);
         let mut tuval_eylemi = None;
+        let tekerlek_kapali = self.modal_acik_mi();
 
         if let Some(sekme) = self.sekmeler.get_mut(self.etkin_sekme)
             && let Some(kok) = sekme.kok.as_mut()
@@ -1043,6 +1099,7 @@ impl KilimUygulama for UcbirimUygulamasi {
                     } else {
                         Some(self.arama_etkin_idx)
                     },
+                    tekerlek_kapali,
                     &mut tuval_eylemi,
                 );
             });
