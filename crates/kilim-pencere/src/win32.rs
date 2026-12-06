@@ -27,7 +27,6 @@ pub struct BaslikHitBilgisi {
     pub yerel_baslik_tuslari: bool,
 }
 
-#[cfg(windows)]
 pub use imp::*;
 
 #[cfg(not(windows))]
