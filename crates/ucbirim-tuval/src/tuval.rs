@@ -357,8 +357,13 @@ fn yaprak_ciz(
     } else if cevap.drag_started_by(egui::PointerButton::Primary)
         && let Some(pos) = cevap.interact_pointer_pos()
     {
-        let (pt, taraf) = nokta_coz(pos, gorunum_offset);
+        // egui sürüklemeyi imleç `max_click_dist` (~6 nokta, aşağı yukarı bir hücre) kayınca
+        // başlatır; seçim o anki konumdan değil, tuşa basılan yerden başlamalı.
+        let baslangic = ui.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+        let (pt, taraf) = nokta_coz(baslangic, gorunum_offset);
         oturum.secimi_baslat(SelectionType::Simple, pt, taraf);
+        let (pt, taraf) = nokta_coz(pos, gorunum_offset);
+        oturum.secimi_guncelle(pt, taraf);
     } else if cevap.dragged_by(egui::PointerButton::Primary)
         && let Some(pos) = ui.ctx().pointer_latest_pos()
     {
