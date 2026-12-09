@@ -59,6 +59,7 @@ pub enum SekmeEylemi {
 }
 
 /// Sekme çubuğunu (`+`, `⌄`, sekmeler, sürükle-sırala, orta tık, sağ tık menüsü) çizer.
+#[allow(clippy::too_many_arguments)]
 pub fn sekme_cubugunu_ciz(
     ui: &mut Ui,
     sekmeler: &[Sekme],
@@ -537,6 +538,16 @@ fn menu_satiri(
     cevap.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+fn kabuk_rozet_rengi(tur: KabukTuru, palet: &TasarimPaleti) -> Color32 {
+    match tur {
+        KabukTuru::PowerShell | KabukTuru::Pwsh | KabukTuru::VsDevPs => palet.vurgu,
+        KabukTuru::Cmd | KabukTuru::VsDevCmd => palet.murekkep,
+        KabukTuru::GitBash => palet.hata,
+        KabukTuru::Wsl => palet.uyari,
+        KabukTuru::Ozel => palet.basari,
+    }
+}
+
 #[cfg(test)]
 mod sinama {
     use super::*;
@@ -603,15 +614,5 @@ mod sinama {
                 );
             }
         }
-    }
-}
-
-fn kabuk_rozet_rengi(tur: KabukTuru, palet: &TasarimPaleti) -> Color32 {
-    match tur {
-        KabukTuru::PowerShell | KabukTuru::Pwsh | KabukTuru::VsDevPs => palet.vurgu,
-        KabukTuru::Cmd | KabukTuru::VsDevCmd => palet.murekkep,
-        KabukTuru::GitBash => palet.hata,
-        KabukTuru::Wsl => palet.uyari,
-        KabukTuru::Ozel => palet.basari,
     }
 }

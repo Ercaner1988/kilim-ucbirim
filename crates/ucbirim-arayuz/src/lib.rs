@@ -93,19 +93,18 @@ mod klavye_sinamasi {
         app.eylemi_calistir(&ctx, Eylem::YeniSekme);
         assert_eq!(app.sekmeler.len(), 2);
         app.etkin_sekme = 0;
-        let _ = ctx
-            .run_ui(
-                RawInput {
-                    events: vec![
-                        bas(Key::Num2, Modifiers::CTRL),
-                        bas(Key::Tab, Modifiers::CTRL),
-                    ],
-                    ..Default::default()
-                },
-                |ui| app.klavye_ve_pano_isle(ui.ctx()),
-            )
-            .textures_delta
-            .clear();
+        ctx.run_ui(
+            RawInput {
+                events: vec![
+                    bas(Key::Num2, Modifiers::CTRL),
+                    bas(Key::Tab, Modifiers::CTRL),
+                ],
+                ..Default::default()
+            },
+            |ui| app.klavye_ve_pano_isle(ui.ctx()),
+        )
+        .textures_delta
+        .clear();
         assert_eq!(app.sekmeler[app.etkin_sekme].id, ilk);
     }
 
@@ -135,23 +134,22 @@ mod klavye_sinamasi {
         let cc = kilim_pencere::eframe::CreationContext::_new_kittest(ctx.clone());
         let mut app = UcbirimUygulamasi::yeni(&cc);
         app.ayar.kisayollar = Default::default();
-        let _ = ctx
-            .run_ui(
-                RawInput {
-                    events: vec![
-                        bas(Key::Comma, Modifiers::CTRL),
-                        Event::Text("İŞIK".into()),
-                        bas(Key::T, Modifiers::CTRL | Modifiers::SHIFT),
-                    ],
-                    ..Default::default()
-                },
-                |ui| {
-                    app.klavye_ve_pano_isle(ui.ctx());
-                    assert!(ui.input(|i| i.events.is_empty()));
-                },
-            )
-            .textures_delta
-            .clear();
+        ctx.run_ui(
+            RawInput {
+                events: vec![
+                    bas(Key::Comma, Modifiers::CTRL),
+                    Event::Text("İŞIK".into()),
+                    bas(Key::T, Modifiers::CTRL | Modifiers::SHIFT),
+                ],
+                ..Default::default()
+            },
+            |ui| {
+                app.klavye_ve_pano_isle(ui.ctx());
+                assert!(ui.input(|i| i.events.is_empty()));
+            },
+        )
+        .textures_delta
+        .clear();
         assert!(app.ayarlar_acik);
         assert_eq!(app.sekmeler.len(), 1);
     }

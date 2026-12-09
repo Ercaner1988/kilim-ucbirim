@@ -562,87 +562,6 @@ fn tekerlegi_isle(
     });
 }
 
-#[cfg(test)]
-mod tekerlek_sinamasi {
-    use super::*;
-    use egui::{Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, RawInput, TouchPhase};
-
-    fn tekerlek() -> Event {
-        Event::MouseWheel {
-            unit: MouseWheelUnit::Line,
-            delta: vec2(0.0, 1.0),
-            phase: TouchPhase::Move,
-            source: MouseWheelSource::Wheel,
-            modifiers: Modifiers::NONE,
-        }
-    }
-
-    #[test]
-    fn sag_tiktan_sonraki_tekerlek_oturuma_gitmez() {
-        let konum = pos2(40.0, 50.0);
-        let sag_tik = Event::PointerButton {
-            pos: konum,
-            button: egui::PointerButton::Secondary,
-            pressed: false,
-            modifiers: Modifiers::NONE,
-        };
-        assert_eq!(
-            tekerlek_konumlarini_bul(&[tekerlek(), sag_tik, tekerlek()], Some(konum)).len(),
-            1
-        );
-    }
-
-    #[test]
-    fn tekerlek_kare_sonundaki_bolmeye_kaymaz_ve_modaldayken_alinmaz() {
-        let ctx = Context::default();
-        let sol = pos2(40.0, 50.0);
-        let sag = pos2(340.0, 50.0);
-        ctx.run_ui(
-            RawInput {
-                events: vec![Event::PointerMoved(sol)],
-                ..Default::default()
-            },
-            |ui| {
-                assert!(tekerlek_girdisini_al(ui.ctx(), false).is_empty());
-            },
-        )
-        .textures_delta
-        .clear();
-        ctx.run_ui(
-            RawInput {
-                events: vec![
-                    tekerlek(),
-                    Event::PointerMoved(sag),
-                    tekerlek(),
-                    Event::PointerGone,
-                    tekerlek(),
-                ],
-                ..Default::default()
-            },
-            |ui| {
-                let olaylar = tekerlek_girdisini_al(ui.ctx(), false);
-                assert_eq!(
-                    olaylar.iter().map(|olay| olay.konum).collect::<Vec<_>>(),
-                    [sol, sag]
-                );
-            },
-        )
-        .textures_delta
-        .clear();
-        ctx.run_ui(
-            RawInput {
-                events: vec![Event::PointerMoved(sol), tekerlek()],
-                ..Default::default()
-            },
-            |ui| {
-                assert!(tekerlek_girdisini_al(ui.ctx(), true).is_empty());
-            },
-        )
-        .textures_delta
-        .clear();
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn izgarayi_ciz(
     painter: &Painter,
@@ -1051,4 +970,85 @@ fn yol_cubugunu_ciz(
                 });
             });
         });
+}
+
+#[cfg(test)]
+mod tekerlek_sinamasi {
+    use super::*;
+    use egui::{Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, RawInput, TouchPhase};
+
+    fn tekerlek() -> Event {
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, 1.0),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn sag_tiktan_sonraki_tekerlek_oturuma_gitmez() {
+        let konum = pos2(40.0, 50.0);
+        let sag_tik = Event::PointerButton {
+            pos: konum,
+            button: egui::PointerButton::Secondary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        };
+        assert_eq!(
+            tekerlek_konumlarini_bul(&[tekerlek(), sag_tik, tekerlek()], Some(konum)).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn tekerlek_kare_sonundaki_bolmeye_kaymaz_ve_modaldayken_alinmaz() {
+        let ctx = Context::default();
+        let sol = pos2(40.0, 50.0);
+        let sag = pos2(340.0, 50.0);
+        ctx.run_ui(
+            RawInput {
+                events: vec![Event::PointerMoved(sol)],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(tekerlek_girdisini_al(ui.ctx(), false).is_empty());
+            },
+        )
+        .textures_delta
+        .clear();
+        ctx.run_ui(
+            RawInput {
+                events: vec![
+                    tekerlek(),
+                    Event::PointerMoved(sag),
+                    tekerlek(),
+                    Event::PointerGone,
+                    tekerlek(),
+                ],
+                ..Default::default()
+            },
+            |ui| {
+                let olaylar = tekerlek_girdisini_al(ui.ctx(), false);
+                assert_eq!(
+                    olaylar.iter().map(|olay| olay.konum).collect::<Vec<_>>(),
+                    [sol, sag]
+                );
+            },
+        )
+        .textures_delta
+        .clear();
+        ctx.run_ui(
+            RawInput {
+                events: vec![Event::PointerMoved(sol), tekerlek()],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(tekerlek_girdisini_al(ui.ctx(), true).is_empty());
+            },
+        )
+        .textures_delta
+        .clear();
+    }
 }

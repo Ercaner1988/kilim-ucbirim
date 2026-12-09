@@ -90,25 +90,6 @@ pub fn yazilari_kur(ctx: &Context, tercih_yazi_tipi: &str) {
     ctx.set_fonts(fonts);
 }
 
-#[cfg(test)]
-mod sinama {
-    use super::*;
-
-    #[test]
-    fn yerel_baslik_fontu_terminal_ailesine_karismaz() {
-        let mut fonts = FontDefinitions::default();
-        let mono = fonts.families[&FontFamily::Monospace].clone();
-        morpheus_ekle(&mut fonts, "Geçersiz yazı tipi".as_bytes().to_vec());
-        assert!(!fonts.families.contains_key(&morpheus_ailesi()));
-        morpheus_ekle(
-            &mut fonts,
-            include_bytes!("../../kilim-pencere/assets/fonts/Inter-Regular.ttf").to_vec(),
-        );
-        assert_eq!(fonts.families[&morpheus_ailesi()][0], "morpheus-tr");
-        assert_eq!(fonts.families[&FontFamily::Monospace], mono);
-    }
-}
-
 fn windows_monospace_adaylari(tercih: &str) -> Vec<String> {
     let mut yollar = Vec::new();
     let yerel = std::env::var("LOCALAPPDATA").unwrap_or_default();
@@ -140,4 +121,23 @@ fn windows_monospace_adaylari(tercih: &str) -> Vec<String> {
         }
     }
     yollar
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+
+    #[test]
+    fn yerel_baslik_fontu_terminal_ailesine_karismaz() {
+        let mut fonts = FontDefinitions::default();
+        let mono = fonts.families[&FontFamily::Monospace].clone();
+        morpheus_ekle(&mut fonts, "Geçersiz yazı tipi".as_bytes().to_vec());
+        assert!(!fonts.families.contains_key(&morpheus_ailesi()));
+        morpheus_ekle(
+            &mut fonts,
+            include_bytes!("../../kilim-pencere/assets/fonts/Inter-Regular.ttf").to_vec(),
+        );
+        assert_eq!(fonts.families[&morpheus_ailesi()][0], "morpheus-tr");
+        assert_eq!(fonts.families[&FontFamily::Monospace], mono);
+    }
 }

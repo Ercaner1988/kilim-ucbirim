@@ -119,7 +119,7 @@ impl Isleyici for KopruIsleyici {
                     (ham, sonraki)
                 };
                 let ham = son_kirp(&ham, *en_cok_bayt);
-                Yanit::tamam().ciktiyla(ansi_temizle(&ham), sonraki)
+                Yanit::tamam().ciktiyla(ansi_temizle(ham), sonraki)
             }
             Istek::Calistir {
                 bolme,
@@ -187,7 +187,7 @@ fn calistir(kayit: &Kayit, bolme: u64, buyruk: &str, sinirlar: Sinirlar) -> Yani
         (ham, sonraki)
     };
     let ham = son_kirp(&ham, sinir.en_cok_bayt);
-    let mut yanit = Yanit::tamam().ciktiyla(ansi_temizle(&ham), sonraki);
+    let mut yanit = Yanit::tamam().ciktiyla(ansi_temizle(ham), sonraki);
     yanit.kesildi = kesildi;
     yanit
 }
