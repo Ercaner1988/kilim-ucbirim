@@ -48,6 +48,10 @@ impl Drop for Tutamak {
     fn drop(&mut self) {
         if self.0 != 0 && self.0 != -1 {
             // SAFETY: tutamak bu türe aittir ve yalnız burada kapatılır.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "Drop içinde kapatma hatası bildirilemez; tutamak zaten bırakılıyor"
+            )]
             let _ = unsafe { CloseHandle(self.h()) };
         }
     }
@@ -70,6 +74,10 @@ impl Ortak {
             e.readable &= okunur;
             e.writable &= yazilir;
             if e.readable || e.writable || anahtar == PTY_CHILD_EVENT_TOKEN {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "poller yalnız döngü kapanırken düşer; o zaman uyandırılacak kimse yok"
+                )]
                 let _ = poller.post(CompletionPacket::new(e));
             }
         }
@@ -264,6 +272,7 @@ pub(crate) fn boyut_iletisi(sutun: u16, satir: u16) -> [u8; 6] {
 impl OnResize for DevralmaPty {
     fn on_resize(&mut self, boyut: WindowSize) {
         let ileti = boyut_iletisi(boyut.num_cols.max(1), boyut.num_lines.max(1));
+        // Sinyal borusu kırıksa konsol kapanmıştır; çıkış olayı ayrıca gelir.
         let _ = tumunu_yaz(self.sinyal.h(), &ileti);
     }
 }

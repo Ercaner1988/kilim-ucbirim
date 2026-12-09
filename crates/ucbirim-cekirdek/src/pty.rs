@@ -47,6 +47,15 @@ enum PtyBuyrugu {
 
 type PtyGonderici = Arc<Mutex<Option<(Sender<PtyBuyrugu>, Arc<Poller>)>>>;
 
+/// Buyruğu PTY döngüsüne iletir ve döngüyü uyandırır; iletildiyse `true`.
+///
+/// `false` yalnız döngü bittiğinde (kabuk çıktı ya da oturum kapandı) ya da poller
+/// bozulduğunda olur. Kapanmış oturuma giden tuş/boyut buyruğunun gidecek yeri yoktur;
+/// çağıranlar bu yüzden sonucu yok sayabilir (oturumun kapandığını `cikti_mi` söyler).
+fn buyruk_ilet(tx: &Sender<PtyBuyrugu>, poller: &Poller, buyruk: PtyBuyrugu) -> bool {
+    tx.send(buyruk).is_ok() && poller.notify().is_ok()
+}
+
 /// Köprü için tutulan son çıktının en çok bayt sayısı.
 const KOPRU_CIKTI_BAYT: usize = ucbirim_kopru::Sinirlar::EN_COK_BAYT;
 
@@ -109,8 +118,11 @@ impl EventListener for UcbirimVekili {
             }
             Event::PtyWrite(metin) => {
                 if let Some((tx, poller)) = self.tx.lock().as_ref() {
-                    let _ = tx.send(PtyBuyrugu::Girdi(Cow::Owned(metin.into_bytes())));
-                    let _ = poller.notify();
+                    buyruk_ilet(
+                        tx,
+                        poller,
+                        PtyBuyrugu::Girdi(Cow::Owned(metin.into_bytes())),
+                    );
                 }
             }
             Event::Bell => {
@@ -169,8 +181,7 @@ impl OturumYazici {
         if b.is_empty() {
             return;
         }
-        let _ = self.tx.send(PtyBuyrugu::Girdi(b));
-        let _ = self.poller.notify();
+        buyruk_ilet(&self.tx, &self.poller, PtyBuyrugu::Girdi(b));
     }
 }
 
@@ -323,8 +334,7 @@ impl BolmeOturumu {
         if b.is_empty() {
             return;
         }
-        let _ = self.tx.send(PtyBuyrugu::Girdi(b));
-        let _ = self.poller.notify();
+        buyruk_ilet(&self.tx, &self.poller, PtyBuyrugu::Girdi(b));
     }
 
     /// Arayüz dışından (köprü iş parçacığı) yazmak için klonlanabilir tutamaç.
@@ -355,8 +365,7 @@ impl BolmeOturumu {
             satir: usize::from(boyut.num_lines).max(1),
         };
         self.term.lock().resize(izgaraboyut);
-        let _ = self.tx.send(PtyBuyrugu::Boyutla(boyut));
-        let _ = self.poller.notify();
+        buyruk_ilet(&self.tx, &self.poller, PtyBuyrugu::Boyutla(boyut));
     }
 
     pub fn kaydir(&self, kaydirma: Scroll) {
@@ -366,13 +375,9 @@ impl BolmeOturumu {
 
     pub fn ekrani_temizle(&self) {
         // Görünür ekranı + kaydırma geçmişini sıfırla (Ctrl+L benzeri temiz durum).
-        let mut t = self.term.lock();
-        let satir = t.grid().screen_lines();
-        t.scroll_display(Scroll::Bottom);
-        drop(t);
+        self.term.lock().scroll_display(Scroll::Bottom);
         // Kabuğa Ctrl+L göndererek istem satırını temiz yeniden çizdir.
         self.yazi_gonder(&b"\x0c"[..]);
-        let _ = satir;
     }
 
     pub fn tumunu_sec(&self) {
@@ -437,9 +442,12 @@ impl BolmeOturumu {
     }
 
     pub fn kapat(&mut self) {
-        let _ = self.tx.send(PtyBuyrugu::Kapat);
-        let _ = self.poller.notify();
+        buyruk_ilet(&self.tx, &self.poller, PtyBuyrugu::Kapat);
         if let Some(h) = self.is_parcacigi.take() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "PTY döngüsü panikle bitse de oturum kapanıyor; bildirilecek yer yok"
+            )]
             let _ = h.join();
         }
     }
@@ -447,8 +455,7 @@ impl BolmeOturumu {
 
 impl Drop for BolmeOturumu {
     fn drop(&mut self) {
-        let _ = self.tx.send(PtyBuyrugu::Kapat);
-        let _ = self.poller.notify();
+        buyruk_ilet(&self.tx, &self.poller, PtyBuyrugu::Kapat);
     }
 }
 
@@ -517,6 +524,12 @@ fn pty_dongusu<P: EventedPty + OnResize>(
                         if let Some(s) = durum {
                             vekil.send_event(Event::ChildExit(s));
                         }
+                        // Çıkış anında borudaki son çıktıyı boşalt; okuma hatası artık önemsiz,
+                        // çünkü döngü her durumda burada biter.
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "kabuk çıktı; son okumanın hatası kapanışı değiştirmez"
+                        )]
                         let _ =
                             pty_oku(&mut pty, &mut parser, &mut osc, &term, &vekil, &mut tampon);
                         term.lock().exit();
@@ -556,6 +569,10 @@ fn pty_dongusu<P: EventedPty + OnResize>(
         }
     }
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "döngü bitiyor; poller da PTY de hemen düşürülecek"
+    )]
     let _ = pty.deregister(&poller);
 }
 

@@ -64,6 +64,10 @@ impl KopruDosyasi {
         let gecici = yol.with_extension(format!("tmp.{}", std::process::id()));
         std::fs::write(&gecici, &metin)?;
         if let Err(hata) = std::fs::rename(&gecici, &yol) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "asıl hata (rename) döndürülüyor; geçici dosya temizliği en iyi çabadır"
+            )]
             let _ = std::fs::remove_file(&gecici);
             return Err(hata);
         }
@@ -83,6 +87,10 @@ impl KopruDosyasi {
     /// Dosyayı siler (yoksa sessiz geçer).
     pub fn sil() {
         if let Some(yol) = kopru_dosya_yolu() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "belgelenmiş davranış: dosya yoksa ya da silinemezse sessiz geçilir"
+            )]
             let _ = std::fs::remove_file(yol);
         }
     }

@@ -816,6 +816,10 @@ impl UcbirimUygulamasi {
             }
             TuvalEylemi::GezgindeAc(dizin) => {
                 if cfg!(windows) {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "Gezgin açılmazsa kullanıcı bunu doğrudan görür; gösterilecek genel uyarı alanı yok"
+                    )]
                     let _ = std::process::Command::new("explorer.exe")
                         .arg(dizin)
                         .spawn();
@@ -1013,14 +1017,23 @@ impl UcbirimUygulamasi {
                 Err(e) => {
                     // Açılamıyorsa her karede yeniden denemeyelim.
                     self.ayar.kopru_etkin = false;
-                    self.ayar_durum_mesaji = Some(format!(
+                    let mut mesaj = format!(
                         "{}: {e}",
                         self.ayar.arayuz_dili.metin(
                             "Komut köprüsü açılamadı",
                             "Could not start the command bridge"
                         )
-                    ));
-                    let _ = self.ayar.kaydet();
+                    );
+                    // Kapatılan ayar kaydedilemezse bir sonraki açılışta yine denenir; söyle.
+                    if let Err(kayit) = self.ayar.kaydet() {
+                        mesaj.push_str(&format!(
+                            " · {}: {kayit}",
+                            self.ayar
+                                .arayuz_dili
+                                .metin("ayar kaydedilemedi", "settings not saved")
+                        ));
+                    }
+                    self.ayar_durum_mesaji = Some(mesaj);
                 }
             }
         } else if !self.ayar.kopru_etkin && self.kopru.is_some() {

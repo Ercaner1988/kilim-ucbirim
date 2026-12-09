@@ -277,6 +277,10 @@ pub fn atomik_yaz(yol: &Path, icerik: &[u8]) -> std::io::Result<()> {
     let gecici = yol.with_extension(format!("tmp.{}", std::process::id()));
     std::fs::write(&gecici, icerik)?;
     if let Err(hata) = std::fs::rename(&gecici, yol) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "asıl hata (rename) döndürülüyor; geçici dosya temizliği en iyi çabadır"
+        )]
         let _ = std::fs::remove_file(&gecici);
         return Err(hata);
     }

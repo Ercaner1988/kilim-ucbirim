@@ -83,7 +83,10 @@ impl ImlecDurumu {
 }
 
 /// Bölme ağacını özyinelemeli olarak çizer ve ayırıcı çizgileri sürüklemeye açar.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
+)]
 pub fn bolme_agacini_ciz(
     ui: &mut Ui,
     dugum: &mut BolmeDugumu,
@@ -113,7 +116,10 @@ pub fn bolme_agacini_ciz(
     );
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
+)]
 fn agac_ic(
     ui: &mut Ui,
     dugum: &mut BolmeDugumu,
@@ -238,7 +244,10 @@ fn agac_ic(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
+)]
 fn yaprak_ciz(
     ui: &mut Ui,
     oturum: &mut BolmeOturumu,
@@ -562,7 +571,10 @@ fn tekerlegi_isle(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
+)]
 fn izgarayi_ciz(
     painter: &Painter,
     oturum: &BolmeOturumu,

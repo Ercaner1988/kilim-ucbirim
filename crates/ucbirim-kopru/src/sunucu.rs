@@ -63,6 +63,10 @@ impl Sunucu {
                         Ok((akis, _)) => {
                             let isleyici = isleyici_kopya.clone();
                             let jeton = jeton.clone();
+                            #[expect(
+                                clippy::let_underscore_must_use,
+                                reason = "başlatılamazsa akış kapanışla düşer; istemci bağlantı hatası alır"
+                            )]
                             let _ = std::thread::Builder::new()
                                 .name("kilim-kopru-istemci".into())
                                 .spawn(move || baglantiyi_isle(akis, &jeton, isleyici.as_ref()));
@@ -102,6 +106,10 @@ impl Drop for Sunucu {
     fn drop(&mut self) {
         self.durdur.store(true, Ordering::Release);
         if let Some(ip) = self.dinleyici_ip.take() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "dinleyici panikle bitse de sunucu kapanıyor; bildirilecek yer yok"
+            )]
             let _ = ip.join();
         }
         // Bayat dosyayı yalnız bize aitse sil.
@@ -114,11 +122,11 @@ impl Drop for Sunucu {
 fn baglantiyi_isle(akis: TcpStream, jeton: &str, isleyici: &dyn Isleyici) {
     // Windows'ta `accept()` ile gelen soket, dinleyicinin non-blocking bayrağını
     // devralır; bu yüzden istek okuması anında `WouldBlock` dönüp bağlantı
-    // kapanıyordu (istemci tarafta `10053`). Açıkça bloklamaya alınır.
-    akis.set_nonblocking(false).ok();
-    akis.set_nodelay(true).ok();
-    akis.set_read_timeout(Some(Duration::from_secs(15))).ok();
-    akis.set_write_timeout(Some(Duration::from_secs(180))).ok();
+    // kapanıyordu (istemci tarafta `10053`). Açıkça bloklamaya alınır. Kurulamazsa
+    // bağlantıyı bırak: zaman aşımı olmayan soket iş parçacığını süresiz bekletebilir.
+    if soketi_hazirla(&akis).is_err() {
+        return;
+    }
 
     let mut okuyucu = match akis.try_clone() {
         Ok(a) => BufReader::new(a),
@@ -135,6 +143,10 @@ fn baglantiyi_isle(akis: TcpStream, jeton: &str, isleyici: &dyn Isleyici) {
     }
     let gelen_jeton = gelen_jeton.trim_end();
     if !sabit_sureli_esit(gelen_jeton, jeton) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "jeton yanlışsa bağlantı her durumda kapanır; ret iletisi en iyi çabadır"
+        )]
         let _ = satir_yaz(&mut yazici, &Yanit::hata("jeton eşleşmedi"));
         return;
     }
@@ -148,7 +160,18 @@ fn baglantiyi_isle(akis: TcpStream, jeton: &str, isleyici: &dyn Isleyici) {
             break;
         }
     }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "bağlantı kapanıyor; son boşaltmanın hatasını alacak kimse yok"
+    )]
     let _ = yazici.flush();
+}
+
+fn soketi_hazirla(akis: &TcpStream) -> std::io::Result<()> {
+    akis.set_nonblocking(false)?;
+    akis.set_nodelay(true)?;
+    akis.set_read_timeout(Some(Duration::from_secs(15)))?;
+    akis.set_write_timeout(Some(Duration::from_secs(180)))
 }
 
 /// Uzunluk sızdırmayan sabit süreli karşılaştırma.

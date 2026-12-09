@@ -44,8 +44,9 @@ impl Istemci {
                 dosya.port
             ))
         })?;
-        akis.set_nodelay(true).ok();
-        akis.set_read_timeout(Some(Duration::from_secs(180))).ok();
+        akis.set_nodelay(true)?;
+        // Zaman aşımı kurulamazsa yanıt gelmeyen köprüde sonsuza dek beklenirdi.
+        akis.set_read_timeout(Some(Duration::from_secs(180)))?;
 
         let mut okuyucu = BufReader::new(akis.try_clone()?);
         {

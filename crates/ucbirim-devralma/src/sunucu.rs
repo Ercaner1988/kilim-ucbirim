@@ -4,7 +4,11 @@
 //! Süreçler arası sıralama (marshal) Windows Terminal paketindeki `OpenConsoleProxy.dll`
 //! proxy/stub kaydıyla yapılır; bu yüzden düzen Windows Terminal'in kurulu olmasını gerektirir.
 
-#![allow(non_snake_case, clippy::too_many_arguments)] // COM imzası IDL ile aynı kalmalı.
+#![allow(
+    non_snake_case,
+    clippy::too_many_arguments,
+    reason = "COM imzası IDL ile aynı kalmalı"
+)]
 
 use crate::DevralmaIstegi;
 use crate::pty::{DevralmaPty, Tutamak};
@@ -32,7 +36,6 @@ pub const CLSID_KILIM_METIN: &str = "{BF8236FD-E100-494A-AD2A-C6A48F11FAF8}";
 const CLSID_KILIM: GUID = GUID::from_u128(0xBF8236FD_E100_494A_AD2A_C6A48F11FAF8);
 
 #[repr(C)]
-#[allow(non_snake_case)]
 struct TERMINAL_STARTUP_INFO {
     pszTitle: *const u16, // BSTR: sahibi çağıran
     pszIconPath: *const u16,
@@ -67,6 +70,10 @@ static UYANDIRICI: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 /// Yeni devralma geldiğinde arayüzü uyandıracak işlevi bir kez kurar.
 pub fn uyandirici_kur(f: Box<dyn Fn() + Send + Sync>) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "uyandırıcı bir kez kurulur; sonraki çağrılar belgelendiği gibi yok sayılır"
+    )]
     let _ = UYANDIRICI.set(f);
 }
 
@@ -203,6 +210,10 @@ impl Drop for Dinleyici {
     fn drop(&mut self) {
         self.dur.take();
         if let Some(h) = self.is.take() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "COM iş parçacığı panikle bitse de dinleyici kapanıyor; bildirilecek yer yok"
+            )]
             let _ = h.join();
         }
     }
@@ -218,6 +229,10 @@ pub fn dinlemeye_basla() -> std::io::Result<Dinleyici> {
         .spawn(move || {
             // SAFETY: bu iş parçacığı yalnız COM kaydı içindir; aşağıda CoUninitialize ile eşlenir.
             if let Err(e) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok() {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "alıcı dinlemeye_basla içinde yanıtı bekliyor; düşmüşse haber verilecek kimse yok"
+                )]
                 let _ = hazir_tx.send(Err(e.to_string()));
                 return;
             }
@@ -232,12 +247,28 @@ pub fn dinlemeye_basla() -> std::io::Result<Dinleyici> {
                 )
             } {
                 Ok(cerez) => {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "alıcı dinlemeye_basla içinde yanıtı bekliyor; düşmüşse haber verilecek kimse yok"
+                    )]
                     let _ = hazir_tx.send(Ok(()));
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "Dinleyici düşünce gönderici de düşer; Err beklenen durdurma işaretidir"
+                    )]
                     let _ = dur_rx.recv(); // Dinleyici düşene dek bekle.
                     // SAFETY: çerez yukarıdaki başarılı kayıttan gelir.
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "süreç kapanırken kaydın geri alınamaması yapılacak bir şey bırakmaz"
+                    )]
                     let _ = unsafe { CoRevokeClassObject(cerez) };
                 }
                 Err(e) => {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "alıcı dinlemeye_basla içinde yanıtı bekliyor; düşmüşse haber verilecek kimse yok"
+                    )]
                     let _ = hazir_tx.send(Err(e.to_string()));
                 }
             }

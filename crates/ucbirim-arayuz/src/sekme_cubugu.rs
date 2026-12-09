@@ -59,7 +59,10 @@ pub enum SekmeEylemi {
 }
 
 /// Sekme çubuğunu (`+`, `⌄`, sekmeler, sürükle-sırala, orta tık, sağ tık menüsü) çizer.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
+)]
 pub fn sekme_cubugunu_ciz(
     ui: &mut Ui,
     sekmeler: &[Sekme],
@@ -256,7 +259,10 @@ pub fn sekme_cubugunu_ciz(
 }
 
 #[rustfmt::skip]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
+)]
 fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: f32, yukseklik: f32, kenarlik_rengi: SekmeKenarlikRengi, palet: &TasarimPaleti, ppp: f32, kisayollar: &KisayolAyarlari, dil: ArayuzDili, baslik_ailesi: Option<&egui::FontFamily>) -> (egui::Response, bool) {
     let (rect, cevap) = ui.allocate_exact_size(vec2(genislik, yukseklik), Sense::click_and_drag());
     let r = piksele_yuvarla(rect, ppp);
