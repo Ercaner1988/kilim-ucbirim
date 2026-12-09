@@ -142,11 +142,7 @@ fn baglantiyi_isle(akis: TcpStream, jeton: &str, isleyici: &dyn Isleyici) {
         return;
     }
 
-    loop {
-        let istek: Istek = match satir_oku(&mut okuyucu) {
-            Ok(i) => i,
-            Err(_) => break,
-        };
+    while let Ok(istek) = satir_oku::<Istek>(&mut okuyucu) {
         let yanit = isleyici.isle(&istek);
         if satir_yaz(&mut yazici, &yanit).is_err() {
             break;

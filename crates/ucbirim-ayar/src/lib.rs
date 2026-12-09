@@ -333,7 +333,7 @@ mod sinama {
         }
         assert_eq!(
             DizinYerImleri::yukle_yoldan(&dosya).unwrap().dizinler,
-            [dizin.clone()]
+            std::slice::from_ref(&dizin)
         );
         DizinYerImleri::guncelle_yoldan(&dosya, &dizin, false).unwrap();
         assert!(
