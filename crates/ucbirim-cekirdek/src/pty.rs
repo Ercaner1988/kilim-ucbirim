@@ -2,7 +2,7 @@
 //! tepkisel `egui` uyandırma döngüsü (`unwrap()` yok).
 
 use crate::kabuk::{KabukProfili, KabukTuru};
-use crate::osc::{OscTarayici, baslik_kisalt, basliktan_dizin_cikar};
+use crate::osc::{OscTarayici, baslik_kisalt, basliktan_dizin_adayi};
 use alacritty_terminal::event::{Event, EventListener, OnResize, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -65,6 +65,8 @@ pub struct UcbirimVekili {
     uyanma_bekliyor: Arc<AtomicBool>,
     baslik: Arc<Mutex<Option<String>>>,
     dizin: Arc<Mutex<PathBuf>>,
+    /// Başlıktan çıkan, henüz dosya sisteminde doğrulanmamış dizin adayı.
+    baslik_dizin_adayi: Arc<Mutex<Option<PathBuf>>>,
     cikis_kod: Arc<Mutex<Option<Option<i32>>>>,
     kapatildi: Arc<AtomicBool>,
     tx: PtyGonderici,
@@ -81,6 +83,7 @@ impl UcbirimVekili {
             uyanma_bekliyor: Arc::new(AtomicBool::new(false)),
             baslik: Arc::new(Mutex::new(None)),
             dizin: Arc::new(Mutex::new(baslangic_dizini)),
+            baslik_dizin_adayi: Arc::new(Mutex::new(None)),
             cikis_kod: Arc::new(Mutex::new(None)),
             kapatildi: Arc::new(AtomicBool::new(false)),
             tx: Arc::new(Mutex::new(None)),
@@ -102,8 +105,10 @@ impl EventListener for UcbirimVekili {
         match event {
             Event::Wakeup => self.uyandir(),
             Event::Title(t) => {
-                if let Some(yeni_dizin) = basliktan_dizin_cikar(&t) {
-                    *self.dizin.lock() = yeni_dizin;
+                // Ayrıştırıcı bu olayı `Term` kilidi altında gönderir; `is_dir` burada değil,
+                // `pty_oku` kilidi bıraktıktan sonra yapılır.
+                if let Some(aday) = basliktan_dizin_adayi(&t) {
+                    *self.baslik_dizin_adayi.lock() = Some(aday);
                 }
                 *self.baslik.lock() = Some(t);
                 self.uyandir();
@@ -586,8 +591,9 @@ fn pty_oku<P: EventedReadWrite>(
 ) -> io::Result<()> {
     let mut islenmemis = 0usize;
     let mut islenen = 0usize;
-    let _kiralama = term.lease();
+    let kiralama = term.lease();
     let mut kilit = None;
+    let mut dizin_adaylari: Vec<PathBuf> = Vec::new();
 
     loop {
         match pty.reader().read(&mut tampon[islenmemis..]) {
@@ -613,10 +619,7 @@ fn pty_oku<P: EventedReadWrite>(
         let gelen = &tampon[..islenmemis];
         // Köprü için ham çıktının son kopyasını tut (`Term` kilidi altında, kısa).
         vekil.cikti.lock().ekle(gelen);
-        let dizinler = osc.besle(gelen);
-        if let Some(son_dizin) = dizinler.into_iter().rev().find(|p| p.is_dir()) {
-            *vekil.dizin.lock() = son_dizin;
-        }
+        dizin_adaylari.extend(osc.besle(gelen));
 
         parser.advance(&mut **t, gelen);
         islenen += islenmemis;
@@ -625,6 +628,20 @@ fn pty_oku<P: EventedReadWrite>(
         if islenen >= EN_COK_KILITLI_OKUMA {
             break;
         }
+    }
+
+    // Dosya sistemi yoklaması (`is_dir`) kilit ve kiralama bırakıldıktan sonra: yavaş ya da
+    // bağlı olmayan bir sürücüdeki yol arayüzün çizimini bekletmesin.
+    drop(kilit);
+    drop(kiralama);
+    let baslik_adayi = vekil.baslik_dizin_adayi.lock().take();
+    if let Some(dizin) = dizin_adaylari
+        .into_iter()
+        .rev()
+        .chain(baslik_adayi)
+        .find(|p| p.is_dir())
+    {
+        *vekil.dizin.lock() = dizin;
     }
 
     if parser.sync_bytes_count() < islenen && islenen > 0 {

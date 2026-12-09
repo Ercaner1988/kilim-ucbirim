@@ -571,6 +571,16 @@ fn tekerlegi_isle(
     });
 }
 
+/// Kilit altında kopyalanan, çizime hazır tek hücre.
+struct CizimHucresi {
+    sutun: usize,
+    satir: usize,
+    ch: char,
+    fg: Color32,
+    bg: Color32,
+    bayrak: Flags,
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
@@ -589,71 +599,90 @@ fn izgarayi_ciz(
     arama_eslesmeleri: &[Match],
     etkin_eslesme: Option<usize>,
 ) {
-    let term = oturum.term.lock();
-    let icerik = term.renderable_content();
-    let display_offset = icerik.display_offset;
-    let imlec_noktasi = icerik.cursor.point;
-    let imlec_sekli = icerik.cursor.shape;
+    // Kilit yalnız hücreleri düz bir listeye kopyalarken tutulur. Glif çizimi (her hücre bir
+    // `painter.text`) kilit dışında yapılır; böylece ağır çıktı sırasında PTY ayrıştırıcısı ile
+    // arayüz birbirini beklemez.
+    let (hucreler, display_offset, imlec_noktasi, imlec_sekli) = {
+        use ucbirim_cekirdek::alacritty_terminal::grid::Dimensions as _;
+        let term = oturum.term.lock();
+        let icerik = term.renderable_content();
+        let display_offset = icerik.display_offset;
+        let imlec_noktasi = icerik.cursor.point;
+        let imlec_sekli = icerik.cursor.shape;
+        let mut hucreler = Vec::with_capacity(term.columns() * term.screen_lines());
+        for hucre in icerik.display_iter {
+            let bayrak = hucre.cell.flags;
+            if bayrak.contains(Flags::WIDE_CHAR_SPACER) {
+                continue;
+            }
+            let Some(vp) = point_to_viewport(display_offset, hucre.point) else {
+                continue;
+            };
 
-    for hucre in icerik.display_iter {
-        let nokta = hucre.point;
-        let Some(vp) = point_to_viewport(display_offset, nokta) else {
-            continue;
-        };
+            let mut fg = renkler.renk_coz(hucre.cell.fg, icerik.colors);
+            let mut bg = renkler.renk_coz(hucre.cell.bg, icerik.colors);
+            if bayrak.contains(Flags::INVERSE) {
+                std::mem::swap(&mut fg, &mut bg);
+                // Ters videoda zemin yazı rengi olur; saydam zemin yazıyı da saydamlaştırmasın.
+                if fg == renkler.arka_plan {
+                    fg = renkler.arka_plan_opak;
+                }
+            }
+            if bayrak.contains(Flags::DIM) {
+                fg = fg.gamma_multiply(0.66);
+            }
+
+            // Seçim veya arama vurgusu
+            let secili_mi = icerik
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.contains_cell(&hucre, imlec_noktasi, imlec_sekli));
+            if secili_mi {
+                bg = renkler.secim_arka;
+            } else if let Some(idx) = arama_eslesmeleri
+                .iter()
+                .position(|m| m.contains(&hucre.point))
+            {
+                bg = if etkin_eslesme == Some(idx) {
+                    renkler.imlec.gamma_multiply(0.65)
+                } else {
+                    renkler.arama_eslesmesi
+                };
+            }
+
+            hucreler.push(CizimHucresi {
+                sutun: vp.column.0,
+                satir: vp.line,
+                ch: if bayrak.contains(Flags::HIDDEN) {
+                    ' '
+                } else {
+                    hucre.cell.c
+                },
+                fg,
+                bg,
+                bayrak,
+            });
+        }
+        (hucreler, display_offset, imlec_noktasi, imlec_sekli)
+    };
+
+    for h in &hucreler {
         let mut cell_w = hucre_w;
-        if hucre.cell.flags.contains(Flags::WIDE_CHAR) {
+        if h.bayrak.contains(Flags::WIDE_CHAR) {
             cell_w *= 2.0;
         }
-        if hucre.cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-            continue;
-        }
-
-        let x = ic_alan.left() + vp.column.0 as f32 * hucre_w;
-        let y = ic_alan.top() + vp.line as f32 * hucre_h;
+        let x = ic_alan.left() + h.sutun as f32 * hucre_w;
+        let y = ic_alan.top() + h.satir as f32 * hucre_h;
         let r = piksele_yuvarla(Rect::from_min_size(pos2(x, y), vec2(cell_w, hucre_h)), ppp);
+        let fg = h.fg;
 
-        let mut fg = renkler.renk_coz(hucre.cell.fg, icerik.colors);
-        let mut bg = renkler.renk_coz(hucre.cell.bg, icerik.colors);
-
-        if hucre.cell.flags.contains(Flags::INVERSE) {
-            std::mem::swap(&mut fg, &mut bg);
-            // Ters videoda zemin yazı rengi olur; saydam zemin yazıyı da saydamlaştırmasın.
-            if fg == renkler.arka_plan {
-                fg = renkler.arka_plan_opak;
-            }
-        }
-        if hucre.cell.flags.contains(Flags::DIM) {
-            fg = fg.gamma_multiply(0.66);
-        }
-
-        // Seçim veya arama vurgusu
-        let secili_mi = icerik
-            .selection
-            .as_ref()
-            .is_some_and(|s| s.contains_cell(&hucre, imlec_noktasi, imlec_sekli));
-        let arama_idx = arama_eslesmeleri.iter().position(|m| m.contains(&nokta));
-
-        if secili_mi {
-            bg = renkler.secim_arka;
-        } else if let Some(idx) = arama_idx {
-            bg = if etkin_eslesme == Some(idx) {
-                renkler.imlec.gamma_multiply(0.65)
-            } else {
-                renkler.arama_eslesmesi
-            };
-        }
-
-        if bg != renkler.arka_plan {
-            painter.rect_filled(r, 0.0, bg);
+        if h.bg != renkler.arka_plan {
+            painter.rect_filled(r, 0.0, h.bg);
         }
 
         // Karakter veya piksel-hizalı kutu glifi
-        let ch = hucre.cell.c;
-        if ch != ' '
-            && ch != '\0'
-            && !hucre.cell.flags.contains(Flags::HIDDEN)
-            && !kutu_glifi_ciz(painter, r, ch, fg, ppp)
-        {
+        let ch = h.ch;
+        if ch != ' ' && ch != '\0' && !kutu_glifi_ciz(painter, r, ch, fg, ppp) {
             let mut buf = [0u8; 4];
             let s = ch.encode_utf8(&mut buf);
             painter.text(
@@ -665,9 +694,7 @@ fn izgarayi_ciz(
             );
         }
 
-        if hucre
-            .cell
-            .flags
+        if h.bayrak
             .intersects(Flags::UNDERLINE | Flags::DOUBLE_UNDERLINE | Flags::UNDERCURL)
         {
             let uy = r.bottom() - 1.5;
@@ -676,7 +703,7 @@ fn izgarayi_ciz(
                 Stroke::new(1.0, fg),
             );
         }
-        if hucre.cell.flags.contains(Flags::STRIKEOUT) {
+        if h.bayrak.contains(Flags::STRIKEOUT) {
             let sy = r.center().y;
             painter.line_segment(
                 [pos2(r.left(), sy), pos2(r.right(), sy)],

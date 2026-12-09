@@ -1,11 +1,7 @@
 //! OSC 7 (`file://...`) ve Windows ConPTY OSC 9;9 (`9;9;"..."`) akışından geçerli
-//! çalışma dizini izleme; `alacritty_terminal::tty::Pty` okuyucusunu şeffaf sarar.
+//! çalışma dizini izleme ve başlık kısaltma.
 
-use egui::Context;
-use parking_lot::Mutex;
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TaramaDurumu {
@@ -158,52 +154,13 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// `alacritty_terminal::tty::Pty` okuyucusunu sarıp OSC dizin güncellemelerini aktarır.
-pub struct OscOkuyucu<R: Read> {
-    ic: R,
-    tarayici: OscTarayici,
-    dizin: Arc<Mutex<PathBuf>>,
-    ctx: Context,
-}
-
-impl<R: Read> OscOkuyucu<R> {
-    pub fn yeni(ic: R, dizin: Arc<Mutex<PathBuf>>, ctx: Context) -> Self {
-        Self {
-            ic,
-            tarayici: OscTarayici::default(),
-            dizin,
-            ctx,
-        }
-    }
-}
-
-impl<R: Read> Read for OscOkuyucu<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.ic.read(buf)?;
-        if n > 0 {
-            let bulunan = self.tarayici.besle(&buf[..n]);
-            if let Some(son) = bulunan.into_iter().rev().find(|p| p.is_dir()) {
-                let mut kilit = self.dizin.lock();
-                if *kilit != son {
-                    *kilit = son;
-                    self.ctx.request_repaint();
-                }
-            }
-        }
-        Ok(n)
-    }
-}
-
-/// Başlık dizgesi geçerli bir yerel dizin yoluysa döndürür (ör. bazı Windows kabukları).
-pub fn basliktan_dizin_cikar(baslik: &str) -> Option<PathBuf> {
+/// Başlık dizgesi sürücü harfli bir yol biçimindeyse onu döndürür (ör. bazı Windows kabukları).
+///
+/// Dosya sistemine dokunmaz: gerçekten dizin olup olmadığını çağıran, `Term` kilidini
+/// bıraktıktan sonra denetler (yavaş ya da bağlı olmayan sürücü arayüzü dondurmasın).
+pub fn basliktan_dizin_adayi(baslik: &str) -> Option<PathBuf> {
     let t = baslik.trim().trim_matches('"');
-    if t.len() >= 3 && t.as_bytes().get(1) == Some(&b':') {
-        let p = Path::new(t);
-        if p.is_dir() {
-            return Some(p.to_path_buf());
-        }
-    }
-    None
+    (t.len() >= 3 && t.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(t))
 }
 
 /// Başlıktaki program yolunu adına kısaltır: `C:\WINDOWS\system32\cmd.exe - ping` → `cmd - ping`.
@@ -252,6 +209,17 @@ mod sinama {
         assert_eq!(baslik_kisalt(r"C:\Users\ali"), r"C:\Users\ali");
         assert_eq!(baslik_kisalt("vim notlar.txt"), "vim notlar.txt");
         assert_eq!(baslik_kisalt("ş:\\a.exe"), "ş:\\a.exe");
+    }
+
+    #[test]
+    fn basliktan_dizin_adayi_dosya_sistemine_dokunmadan_secilir() {
+        // Bağlı olmayan sürücü de aday olur; dizin olup olmadığına kilit dışında bakılır.
+        assert_eq!(
+            basliktan_dizin_adayi(r#""Q:\yok\klasor""#),
+            Some(PathBuf::from(r"Q:\yok\klasor"))
+        );
+        assert_eq!(basliktan_dizin_adayi("vim notlar.txt"), None);
+        assert_eq!(basliktan_dizin_adayi("C:"), None);
     }
 
     #[test]
