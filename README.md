@@ -137,8 +137,8 @@ kilim-kopru oku <bolme> [bas] [--en-cok-bayt n]
 ```sh
 git clone --branch kilim-ucbirim https://github.com/Ercaner1988/kilim-ucbirim.git
 cd kilim-ucbirim
-cargo build --release -p kilim-ucbirim -p kilim-kopru-cli
-cargo test --workspace
+cargo build --locked --release -p kilim-ucbirim -p kilim-kopru-cli
+cargo test --locked --workspace
 ```
 
 `target/release/` altında `kilim-ucbirim.exe` (uygulama) ve `kilim-kopru.exe` (isteğe bağlı CLI) oluşur. Uygulama taşınabilir çalışır; varsayılan Windows uçbirimini değiştirmek gerekmez. `betikler/` altındaki deneysel varsayılan uçbirim entegrasyonu ([ayrıntı](#windows-varsayılan-uçbirimi-deneysel)) genel kurucunun parçası değildir. Arayüz sınamaları (`egui_kittest`) wgpu ile çizer; ekran kartı olmayan ortamda bunlar çalışmayabilir.
@@ -202,4 +202,4 @@ Henüz bir GitHub Release yayımlanmadı; aşağıdakiler `kilim-ucbirim` dalın
 - [Arayüz yol haritası ve canlı doğrulama listesi](ARAYUZ-YOL-HARITASI.md)
 - [Alacritty, WezTerm ve Rio karşılaştırması ve yayın kapıları](docs/yayin-karsilastirmasi.md)
 
-<!-- kapi-belge:kaynak=18395fe28a452c57 -->
+<!-- kapi-belge:kaynak=100439b1441ca5ff -->
