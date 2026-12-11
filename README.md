@@ -19,6 +19,8 @@
 - [Örnek kullanım](#örnek-kullanım)
   - [Varsayılan kısayollar](#varsayılan-kısayollar)
   - [Ayarlar ve yerel yazı tipleri](#ayarlar-ve-yerel-yazı-tipleri)
+  - [Komut köprüsü (`kilim-kopru`)](#komut-köprüsü-kilim-kopru)
+  - [Windows varsayılan uçbirimi (deneysel)](#windows-varsayılan-uçbirimi-deneysel)
 - [Kurulum](#kurulum)
 - [Bağımlılıklar](#bağımlılıklar)
 - [Mimari](#mimari)
@@ -34,9 +36,10 @@
 
 - **Dizin yer imleri:** Alt çubuktaki `★` ile geçerli dizini kaydedin; **Yer İmleri** menüsünden seçerek o dizinde yeni kabuk açın.
 - **Sekmeler, bölmeler ve Buyruk Paleti:** Kabuk profilleri, sürükle-sırala, geçmişte arama ve fare ipuçlarında görünen etkin kısayollar.
-- **Windows kabukları:** PowerShell, CMD, Git Bash ve WSL dahil algılanan profiller. Ayarlarda kabuk seçilmediyse Alacritty’nin `terminal.shell` tercihi okunabilir.
+- **Windows kabukları:** Windows PowerShell, CMD, PowerShell 7 (`pwsh`), Git Bash, kurulu her WSL dağıtımı ve Visual Studio Developer Command Prompt / PowerShell kendiliğinden algılanır; `ucbirim.toml` içindeki `[[ozel_kabuklar]]` ile kendi profillerinizi ekleyebilirsiniz. Alacritty’nin `terminal.shell` tercihi de bir profil olarak okunur ve Ayarlarda kabuk seçilmediyse varsayılan olur.
+- **Dizin izleme:** Kabuk OSC 7 ya da OSC 9;9 ile çalışma dizinini bildirdiğinde alt çubuk, yer imleri ve “bu dizinde yeni sekme” onu kullanır. Sürükle-bırakılan yollar kabuk türüne göre tırnaklanır.
 - **Kilim görünümü:** Açık/koyu tema, boncuk düğmeleri, ayarlanabilir renk ve saydamlık, kesirli DPI’da hücre hizası.
-- **Yerel komut köprüsü:** `kilim-kopru.exe` ayrı istemcidir. Ayarlarda açıkça etkinleştirilmedikçe köprü kapalıdır; yalnız geri döngüye bağlanır ve bağlantıda jeton ister. Jetonu paylaşmayın. Köprünün erişimi, açık uçbirim oturumlarında komut çalıştırmayı kapsar; yalnız güvendiğiniz yerel istemciler için açın.
+- **Yerel komut köprüsü:** `kilim-kopru.exe` ayrı istemcidir. Ayarlarda açıkça etkinleştirilmedikçe köprü kapalıdır; yalnız geri döngüye bağlanır ve bağlantıda jeton ister. Jetonu paylaşmayın. Jeton bir yetki sınırı değil, kaza önleyicidir: aynı Windows kullanıcısıyla çalışan her program jeton dosyasını okuyabilir. Köprünün erişimi, açık uçbirim oturumlarında komut çalıştırmayı kapsar; yalnız güvendiğiniz yerel istemciler için açın. Ayrıntı: [Komut köprüsü](#komut-köprüsü-kilim-kopru).
 
 ## Örnek kullanım
 
@@ -53,9 +56,9 @@
 | Yeni sekme | `Ctrl+Shift+T` |
 | Sekmeyi / bölmeyi kapat | `Ctrl+Shift+W` |
 | Kayıtlı kabuğu yeni sekmede aç | `Ctrl+Shift+1` .. `Ctrl+Shift+9` |
-| Kopyala / yapıştır | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
-| Buyruk Paleti | `Ctrl+Shift+P` |
-| Ayarlar / Ayarları Kaydet (Ayarlar açıkken) | `Ctrl+,` / `Ctrl+S` |
+| Kopyala / yapıştır | `Ctrl+Shift+C` / `Ctrl+Shift+V` (ayrıca `Shift+Insert`) |
+| Buyruk Paleti (aç / kapat) | `Ctrl+Shift+P` |
+| Ayarlar (aç / kapat) / Ayarları Kaydet (Ayarlar açıkken) | `Ctrl+,` / `Ctrl+S` |
 | Kabuk ve yönetim dizelgesi / Hakkında | `Ctrl+Shift+M` / `Ctrl+Shift+H` |
 | Geçmişte ileri / geri arama | `Ctrl+Shift+F` / `Ctrl+Shift+B` |
 | Sonraki / önceki arama sonucu (arama açıkken) | `Enter` / `Shift+Enter` |
@@ -69,10 +72,17 @@
 | Yapıştırma onayı: olduğu gibi / tek satır / iptal | `Ctrl+Enter` / `Alt+T` / `Esc` |
 | Dizin seçerek yeni sekme | `Ctrl+Shift+O` |
 | Yatay / dikey / akıllı bölme | `Alt+Shift+-` / `Alt+Shift++` / `Alt+Shift+D` |
-| Yazı boyutu | `Ctrl++` / `Ctrl+-` / `Ctrl+0` |
+| Yazı boyutu: büyüt / küçült / sıfırla | `Ctrl++` (ya da `Ctrl+=`) / `Ctrl+-` / `Ctrl+0` |
+| Açık pencereyi kapat (yer imleri, arama vb.) | `Esc` |
 
 Varsayılan eşlemeler kabuğun `Ctrl+C`, `Ctrl+D`, `Ctrl+R` ve `Ctrl+L` gibi tuşlarını korur.
-`ucbirim.toml` içindeki `[kisayollar]` alanları, karşılığı olan eşlemeleri değiştirir. Buyruk
+`ucbirim.toml` içindeki `[kisayollar]` bölümü şu alanları değiştirir: `sonraki_sekme`,
+`onceki_sekme`, `yeni_sekme`, `sekme_kapat`, `kopyala`, `yapistir`, `secimden_yapistir`,
+`buyruk_paleti`, `ayarlar`, `hakkinda`, `gecmiste_ara`, `gecmiste_geri_ara`,
+`dizin_secerek_yeni_sekme`, `yatay_bol`, `dikey_bol`, `akilli_bol`, `yazi_buyut`,
+`yazi_buyut_es`, `yazi_kucult`, `yazi_sifirla` (değer örneği: `"Ctrl+Shift+T"`). Tablodaki öteki
+eşlemeler (`Ctrl+1..9`, `Ctrl+Shift+1..9`, `Ctrl+Shift+F2..F12`, `J/K/M/N/I/A/L`, `Ctrl+S`,
+yapıştırma onayı ve arama tuşları) sabittir. Buyruk
 Paleti’nde aramayla tek sonuca kaldığınızda `Enter` o sonucu çalıştırır. Bu yol, numaralı
 kısayolların dışındaki kabuk profillerinde de kullanılabilir.
 
@@ -87,23 +97,57 @@ Liste `ucbirim.toml` yanında `dizin-yer-imleri.toml` dosyasında ayrı saklanı
 
 Windows’ta tercihler `%APPDATA%/kilim-ucbirim/ucbirim.toml` altında tutulur. Ayarlar açıkken `Ctrl+S` kaydeder. Monospace yazı tipi terminal ızgarasına uygulanır. İsteğe bağlı **Morpheus Türkçe** ise yalnız sekme başlıkları içindir: kullanma hakkınız olan `MORPHEUS-TR.ttf` dosyasını aynı ayar klasörünün altındaki `fontlar/` dizinine koyup uygulamayı yeniden açın ve seçeneği Ayarlar’dan etkinleştirin. Morpheus ikiliye ve depoya dahil edilmez.
 
+Ayarlar penceresindeki seçeneklerin çoğu `ucbirim.toml` içinde düz alan olarak durur; dosya her kayıtta geçici dosya + yeniden adlandırma ile bütün olarak yazılır.
+
+| Alan | Varsayılan | Not |
+|---|---|---|
+| `arayuz_dili` | `"tr"` | `"tr"` ya da `"en"` |
+| `yazi_tipi` / `yazi_boyutu` | `"Cascadia Mono"` / `13.5` | boyut 8–36 |
+| `varsayilan_kabuk` / `varsayilan_dizin` | boş | dizin boşsa Masaüstü → kullanıcı klasörü → geçici klasör; System32 hiç kullanılmaz |
+| `kaydirma_gecmisi` | `10000` | 500–100000 satır |
+| `cok_satirli_yapistirma_onayi` | açık | çok satırlı yapıştırmada onay penceresi |
+| `gpu_arka_ucu` | DirectX 12 | Vulkan isteğe bağlıdır; açılamazsa DirectX 12’ye düşer |
+| `terminal_zemin_rengi` / `terminal_zemin_opakligi` | tema rengi / `100` | `[r, g, b]` / 0–100 |
+| `sekme_kenarlik_rengi` | Firuze | Firuze ya da Akik |
+| `kopru_etkin` | `false` | komut köprüsü |
+| `[[ozel_kabuklar]]` | yok | `id`, `ad`, `program`, `argumanlar`, `baslangic_dizini` |
+
+### Komut köprüsü (`kilim-kopru`)
+
+Ayarlar → **Komut köprüsü** işaretlendiği anda köprü çalışan oturumda başlar (kalıcı olması için `Ctrl+S`). Köprü yalnız `127.0.0.1` üzerinde rastgele bir kapıyı dinler; her başlangıçta yeni bir 64 haneli jeton üretir ve bağlantı bilgisini `%APPDATA%\kilim-ucbirim\kopru.json` dosyasına yazar. `kilim-kopru.exe` bu dosyayı okuyarak bağlanır:
+
+```sh
+kilim-kopru durum                       # köprü ayakta mı
+kilim-kopru liste                       # bölme kimliği, durum, başlık, dizin (sekmeyle ayrılmış)
+kilim-kopru calistir <bolme> <buyruk...> [--zaman-asimi ms] [--sessizlik ms] [--en-cok-bayt n]
+kilim-kopru yaz <bolme> <metin...>      # Enter göndermeden metin yazar
+kilim-kopru oku <bolme> [bas] [--en-cok-bayt n]
+```
+
+`calistir` çıktı `--sessizlik` (varsayılan 350 ms) kadar durunca biter; toplam bekleme `--zaman-asimi` ile sınırlıdır (varsayılan 30 000, en çok 120 000 ms), döndürülen çıktı `--en-cok-bayt` ile (varsayılan 65 536, en çok 262 144). Çıkış kodu hatada `2`, zaman aşımında `3`’tür.
+
+### Windows varsayılan uçbirimi (deneysel)
+
+`ucbirim-devralma` sandığı Windows’un konsol devralma arabirimini (`ITerminalHandoff3`) uygular: başka bir programın açtığı konsol, çalışan Kilim penceresinde yeni sekme olarak açılır. Bunu etkinleştiren `betikler/varsayilan-ucbirim-kur.ps1` yalnız `HKCU` altına yazar, önce mevcut ayarı `%LOCALAPPDATA%\kilim-ucbirim\` altına yedekler ve Windows Terminal’in kurulu olmasını ister (konsol tarafı ondan gelir). İkilinin yolunu `-Exe <yol>` ile verin; geri almak için `betikler/varsayilan-ucbirim-kaldir.ps1`. Bu entegrasyon genel kurulumun parçası değildir.
+
 ## Kurulum
 
-**Hedef:** Windows 10/11 x64, MSVC Rust araç zinciri ve güncel DirectX 12 veya Vulkan sürücüsü. İlk genel ikili paket henüz yayımlanmadı. Rust aracının yanı sıra Visual Studio Build Tools’un C++ bileşenleri ve Windows SDK gerekir.
+**Hedef:** Windows 10/11 x64, MSVC Rust araç zinciri (Rust 2024 sürümü, yani en az 1.85; 1.99 ile sınanıyor) ve DirectX 12 destekleyen güncel bir ekran sürücüsü. Vulkan yalnız Ayarlar’dan seçilirse denenir. İlk genel ikili paket henüz yayımlanmadı. Rust aracının yanı sıra Visual Studio Build Tools’un C++ bileşenleri ve Windows SDK gerekir. İlk derleme ağ ister: `kilim-tema` ve yamalı `wgpu` ailesi git depolarından indirilir.
 
 ```sh
 git clone --branch kilim-ucbirim https://github.com/Ercaner1988/kilim-ucbirim.git
 cd kilim-ucbirim
-cargo build --locked --release -p kilim-ucbirim -p kilim-kopru-cli
-cargo test --locked --workspace
+cargo build --release -p kilim-ucbirim -p kilim-kopru-cli
+cargo test --workspace
 ```
 
-`target/release/` altında `kilim-ucbirim.exe` (uygulama) ve `kilim-kopru.exe` (isteğe bağlı CLI) oluşur. Uygulama taşınabilir çalışır; varsayılan Windows uçbirimini değiştirmek gerekmez. `betikler/` altındaki deneysel Windows entegrasyonu genel kurucunun parçası değildir.
+`target/release/` altında `kilim-ucbirim.exe` (uygulama) ve `kilim-kopru.exe` (isteğe bağlı CLI) oluşur. Uygulama taşınabilir çalışır; varsayılan Windows uçbirimini değiştirmek gerekmez. `betikler/` altındaki deneysel varsayılan uçbirim entegrasyonu ([ayrıntı](#windows-varsayılan-uçbirimi-deneysel)) genel kurucunun parçası değildir. Arayüz sınamaları (`egui_kittest`) wgpu ile çizer; ekran kartı olmayan ortamda bunlar çalışmayabilir.
 
 ## Bağımlılıklar
 
-- `alacritty_terminal` — VT/ANSI ve terminal durum modeli (Apache-2.0).
-- `egui`, `eframe`, `wgpu` — arayüz ve çizim; `kilim-tema` tema ve varlıkları sağlar.
+- `alacritty_terminal` 0.26 (crates.io) — VT/ANSI ve terminal durum modeli (Apache-2.0).
+- `egui`, `eframe`, `wgpu` — arayüz ve çizim. `wgpu`, `wgpu-core`, `wgpu-hal`, `wgpu-types`, `naga` ve `naga-types`, `[patch.crates-io]` ile `gfx-rs/wgpu` deposunun `2508e37` commit’ine sabitlenmiştir.
+- `kilim-tema` — tema ve varlıklar; git deposundan sabit commit ile alınır.
 - Windows ConPTY ve Win32 — kabuk oturumları ve pencere entegrasyonu.
 - Inter — SIL Open Font License 1.1; [lisans metni](crates/kilim-pencere/assets/fonts/LICENSE.txt).
 
@@ -124,7 +168,7 @@ cargo test --locked --workspace
 | `windows-sys` | `{ version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }` |
 <!-- kapi-belge:bagimliliklar:end -->
 
-Kesin revizyonlar ve sürümler [Cargo.toml](Cargo.toml) ve [Cargo.lock](Cargo.lock) dosyalarında bulunur. Proje kodu [MIT](LICENSE) ile dağıtılır; bağımlılıkların ve fontların kendi koşulları vardır.
+Tablo yalnız çalışma alanı düzeyindeki bağımlılıkları gösterir; sandıklara özgü olanlar (`alacritty_terminal`, `parking_lot`, `polling`, `read-fonts`, `windows`, derleme için `winres`) kendi `Cargo.toml` dosyalarındadır. Kesin revizyonlar ve sürümler [Cargo.toml](Cargo.toml) ve [Cargo.lock](Cargo.lock) dosyalarında bulunur. Proje kodu [MIT](LICENSE) ile dağıtılır; bağımlılıkların ve fontların kendi koşulları vardır.
 
 ## Mimari
 
@@ -146,7 +190,14 @@ Kesin revizyonlar ve sürümler [Cargo.toml](Cargo.toml) ve [Cargo.lock](Cargo.l
 
 ## Yenilikler
 
-Bu çalışma ağacında dizin yer imleri, kısayol keşfi, ayar kayıt geri bildirimi, aynı karede sıralı klavye girdisi ve yerel Morpheus başlık seçeneği var. Bunlar bir GitHub Release yayımlandığı anlamına gelmez.
+Henüz bir GitHub Release yayımlanmadı; aşağıdakiler `kilim-ucbirim` dalındadır.
+
+- Dizin yer imleri, fare ipuçlarında kısayol keşfi, ayar kayıt geri bildirimi, aynı karede sıralı klavye girdisi ve yerel Morpheus başlık seçeneği.
+- Türkçe / English arayüz dili.
+- Yerel komut köprüsü ve `kilim-kopru` istemcisi; köprü çıktısı ANSI denetim dizilerinden arındırılır.
+- Deneysel Windows varsayılan uçbirim devralması (`ITerminalHandoff3`).
+- Sekme başlığında tam program yolu yerine program adı.
+- Claude Code gibi uygulamalar için eşzamanlı güncelleme (DEC 2026) düzeltmesi; fare seçimi basılan hücreden başlar; yoğun çıktıda uçbirim kilidi kısa tutulur.
 
 - [Arayüz yol haritası ve canlı doğrulama listesi](ARAYUZ-YOL-HARITASI.md)
 - [Alacritty, WezTerm ve Rio karşılaştırması ve yayın kapıları](docs/yayin-karsilastirmasi.md)
