@@ -1,0 +1,65 @@
+# Kilim Uçbirim CI — her push ve PR'da biçim, clippy, testler ve sürüm derlemesi.
+#
+# Neden yalnız windows-latest? Uçbirim Windows'a bağlı: ConPTY (ucbirim-cekirdek),
+# Win32 pencere ve DPI (kilim-pencere), COM devralma (ucbirim-devralma). Linux ve
+# macOS'ta derlenmesi beklenmez; matris kurup kalıcı kırmızı tutmak gürültü olurdu.
+#
+# Kimlik gerekmez: git bağımlılıkları (kilim-tema, gfx-rs/wgpu) herkese açık.
+# Yerel geliştirmedeki `../kilim-tema` yaması git dışı `.cargo/config.toml`'dadır;
+# CI onu görmez ve Cargo.toml'daki sabit commit'i kullanır. Commit'lenen Cargo.lock
+# bu yüzden git kaynaklı olmalı: `--locked` uyuşmazlığı burada kırmızı olur.
+#
+# Araç zinciri yerel Altın Kapı ile aynı sürüme sabit (1.99.1): yeni bir kararlı
+# sürümün getirdiği clippy uyarısı ilgisiz bir itişi kırmızıya çevirmesin. Yerel
+# araç zinciri ilerletildiğinde bu sürüm de birlikte güncellenir.
+#
+# Eşikler: clippy `-D warnings`, biçim `--check`, her adım `--locked`.
+
+name: Kilim Uçbirim CI
+
+on:
+  push:
+    branches: [kilim-ucbirim]
+  pull_request:
+    branches: [kilim-ucbirim]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  kalite:
+    name: Kalite (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Rust araç zinciri
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          components: clippy, rustfmt
+
+      - name: Derleme önbelleği
+        uses: Swatinem/rust-cache@v2
+
+      - name: Biçim
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # Arayüz sınamaları (egui_kittest) wgpu ile çizer; koşucuda ekran kartı yok,
+      # Windows'un yazılım bağdaştırıcısı (Microsoft Basic Render Driver / WARP) kullanılır.
+      - name: Testler
+        run: cargo test --workspace --all-targets --locked
+
+      # README'deki kurulum komutu: iki ikilinin sürüm derlemesi de --locked ile geçmeli.
+      - name: Sürüm derlemesi
+        run: cargo build --locked --release -p kilim-ucbirim -p kilim-kopru-cli

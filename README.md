@@ -202,4 +202,4 @@ Henüz bir GitHub Release yayımlanmadı; aşağıdakiler `kilim-ucbirim` dalın
 - [Arayüz yol haritası ve canlı doğrulama listesi](ARAYUZ-YOL-HARITASI.md)
 - [Alacritty, WezTerm ve Rio karşılaştırması ve yayın kapıları](docs/yayin-karsilastirmasi.md)
 
-<!-- kapi-belge:kaynak=100439b1441ca5ff -->
+<!-- kapi-belge:kaynak=751a84f228156e41 -->
