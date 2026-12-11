@@ -107,6 +107,23 @@ cargo test --locked --workspace
 - Windows ConPTY ve Win32 — kabuk oturumları ve pencere entegrasyonu.
 - Inter — SIL Open Font License 1.1; [lisans metni](crates/kilim-pencere/assets/fonts/LICENSE.txt).
 
+<!-- kapi-belge:bagimliliklar:start -->
+| Bağımlılık | Bildirilen sürüm |
+|---|---|
+| `eframe` | `{ version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "clipboard"] }` |
+| `egui` | `{ version = "0.37.0", features = ["monochrome_emoji_fonts"] }` |
+| `egui_kittest` | `{ version = "0.37.0", features = ["wgpu"] }` |
+| `kilim-tema` | `{ git = "https://github.com/Ercaner1988/kilim-tema", rev = "116e971546131f73c9527e7ff38fee075fa49a99" }` |
+| `pollster` | `1` |
+| `raw-window-handle` | `0.6` |
+| `serde` | `{ version = "1", features = ["derive"] }` |
+| `serde_json` | `1` |
+| `toml` | `0.8` |
+| `thiserror` | `2` |
+| `rfd` | `{ version = "0.17", default-features = false }` |
+| `windows-sys` | `{ version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }` |
+<!-- kapi-belge:bagimliliklar:end -->
+
 Kesin revizyonlar ve sürümler [Cargo.toml](Cargo.toml) ve [Cargo.lock](Cargo.lock) dosyalarında bulunur. Proje kodu [MIT](LICENSE) ile dağıtılır; bağımlılıkların ve fontların kendi koşulları vardır.
 
 ## Mimari
@@ -133,3 +150,5 @@ Bu çalışma ağacında dizin yer imleri, kısayol keşfi, ayar kayıt geri bil
 
 - [Arayüz yol haritası ve canlı doğrulama listesi](ARAYUZ-YOL-HARITASI.md)
 - [Alacritty, WezTerm ve Rio karşılaştırması ve yayın kapıları](docs/yayin-karsilastirmasi.md)
+
+<!-- kapi-belge:kaynak=18395fe28a452c57 -->
