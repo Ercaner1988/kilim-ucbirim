@@ -8,6 +8,10 @@
   <a href="#ne-işe-yarar"><strong>📖 Belgeler</strong></a> • <a href="LICENSE"><strong>⚖️ Lisans</strong></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/Ercaner1988/kilim-ucbirim/actions/workflows/ci.yml?query=branch%3Akilim-ucbirim"><img src="https://github.com/Ercaner1988/kilim-ucbirim/actions/workflows/ci.yml/badge.svg?branch=kilim-ucbirim" alt="Kilim Uçbirim CI"></a>
+</p>
+
 ---
 
 ## 📑 İçindekiler ve Sekmeli Dizin (Index & Navigation)
