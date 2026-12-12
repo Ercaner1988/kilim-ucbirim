@@ -1,0 +1,2 @@
+# Kanca LF kalmalı: CRLF ile çıkarsa kabuk satırı tanımaz, kanca koşmaz.
+.githooks/* text eol=lf
