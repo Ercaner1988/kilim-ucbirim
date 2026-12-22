@@ -8,6 +8,7 @@ use kilim_tema::{Aydinlik, Gorunum, TemaTercihi, Varyant};
 struct OrnekUygulama {
     tercih: TemaTercihi,
     kapatma_karari: KapatmaKarari,
+    kare_basladi: bool,
     ust_cizildi: bool,
     govde_cizildi: bool,
 }
@@ -20,6 +21,7 @@ impl OrnekUygulama {
         Self {
             tercih,
             kapatma_karari,
+            kare_basladi: false,
             ust_cizildi: false,
             govde_cizildi: false,
         }
@@ -35,7 +37,12 @@ impl KilimUygulama for OrnekUygulama {
         &mut self.tercih
     }
 
+    fn kare_basi(&mut self, _ctx: &egui::Context) {
+        self.kare_basladi = true;
+    }
+
     fn ust_cubuk(&mut self, ui: &mut egui::Ui, denetim: &mut PencereDenetimi) {
+        assert!(self.kare_basladi, "kare_basi üst çubuktan önce çağrılmalı");
         self.ust_cizildi = true;
         let r = ui.button("Sekme");
         denetim.etkilesimli_ekle(r.rect);

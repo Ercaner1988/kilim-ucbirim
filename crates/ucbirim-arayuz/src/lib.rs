@@ -1062,6 +1062,11 @@ impl KilimUygulama for UcbirimUygulamasi {
         &mut self.tercih
     }
 
+    /// Ortak Kilim teması başka bir uygulamada değiştiyse bu kareden başlayarak uygulanır.
+    fn kare_basi(&mut self, ctx: &Context) {
+        self.tercih.ortaktan_tazele(ctx);
+    }
+
     fn ust_cubuk(&mut self, ui: &mut Ui, denetim: &mut PencereDenetimi) {
         kilim_pencere::baslik_dili_ingilizce(ui.ctx(), self.ayar.arayuz_dili == ArayuzDili::En);
         let palet = TasarimPaleti::baglamdan(ui.ctx());
