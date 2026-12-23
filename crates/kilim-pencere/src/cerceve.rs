@@ -66,6 +66,10 @@ pub trait KilimUygulama {
     fn tercih(&self) -> &TemaTercihi;
     fn tercih_mut(&mut self) -> &mut TemaTercihi;
 
+    /// Her karenin başında, çerçeve [`Self::tercih`]'i okumadan önce çağrılır (ortak temayı izlemek
+    /// için: `tercih.ortaktan_tazele(ctx)`). Öntanımlı: bir şey yapmaz.
+    fn kare_basi(&mut self, _ctx: &Context) {}
+
     /// Üst başlık / sekme çubuğunun sol ve orta bölümünü çizer.
     /// Sağdaki pencere denetim düğmeleri (`—`, `☐`, `×`) katman tarafından yerleştirilir.
     fn ust_cubuk(&mut self, ui: &mut Ui, denetim: &mut PencereDenetimi);
@@ -138,6 +142,7 @@ impl<A: KilimUygulama> KilimCerceve<A> {
             }
         }
 
+        self.uygulama.kare_basi(&ctx);
         let tercih = *self.uygulama.tercih();
         let buyutulmus = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         let palet = TasarimPaleti::baglamdan(&ctx);

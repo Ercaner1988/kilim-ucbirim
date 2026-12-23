@@ -22,7 +22,7 @@ eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "de
 egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 egui_kittest = { version = "0.37.0", features = ["wgpu"] }
 # Public kaynak; yerel geliştirmede bu deponun `.cargo/config.toml` dosyası (gitignore'da) bunu `../kilim-tema` yoluna yamalar.
-kilim-tema = { git = "https://github.com/Ercaner1988/kilim-tema", rev = "116e971546131f73c9527e7ff38fee075fa49a99" }
+kilim-tema = { git = "https://github.com/Ercaner1988/kilim-tema", rev = "a50b7da083c88ff5dcb5fa265ec85734f7031a2b" } # ortak tema (kilim-tema ADR 0003)
 pollster = "1"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
