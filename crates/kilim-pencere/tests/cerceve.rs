@@ -49,6 +49,8 @@ impl KilimUygulama for OrnekUygulama {
     }
 
     fn govde(&mut self, ui: &mut egui::Ui, _denetim: &mut PencereDenetimi) {
+        // Bayrak her karede sıfırlanır; yoksa sıra yalnız ilk karede sınanır.
+        self.kare_basladi = false;
         self.govde_cizildi = true;
         ui.label("Ortak pencere gövdesi");
     }
