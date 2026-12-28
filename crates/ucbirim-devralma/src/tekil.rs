@@ -279,8 +279,10 @@ fn gonder(ad: &str, ileti: &[u8], one_gecsin: bool) -> io::Result<()> {
         let mut pid = 0u32;
         // SAFETY: boru açık. Öne geçme hakkı verilemezse pencere yalnız görev çubuğunda parlar.
         unsafe {
-            if GetNamedPipeServerProcessId(HANDLE(boru.as_raw_handle()), &mut pid).is_ok() {
-                AllowSetForegroundWindow(pid).ok();
+            if GetNamedPipeServerProcessId(HANDLE(boru.as_raw_handle()), &mut pid).is_ok()
+                && let Err(e) = AllowSetForegroundWindow(pid)
+            {
+                eprintln!("açık pencereye öne geçme hakkı verilemedi: {e}");
             }
         }
     }
@@ -315,7 +317,9 @@ pub fn aracilik_et(birak: impl FnOnce()) -> bool {
     let (tx, rx) = mpsc::channel::<()>();
     uyandirici_kur(Box::new(move || {
         // Alıcı düşmüşse aracılık bitmiştir; istek kuyrukta kalır.
-        tx.send(()).ok();
+        if tx.send(()).is_err() {
+            eprintln!("aracılık bitti; yeni konsol kuyrukta bekliyor");
+        }
     }));
     let bosalt = || {
         while let Some(devir) = siradakini_al() {
@@ -433,10 +437,13 @@ fn dinle(ad: String, sddl: &str, alici: impl Fn(Istek) + Clone + Send + 'static)
                 // istemci de ötekileri bekletmesin diye her bağlantı kendi iş parçacığındadır.
                 sonraki = ornek_ac(&ad, &tanim, false).ok();
                 let alici = alici.clone();
-                std::thread::Builder::new()
+                // Açılamazsa boru kapanır, istemci kendi penceresini açar.
+                if let Err(e) = std::thread::Builder::new()
                     .name("kilim-tek-istek".into())
                     .spawn(move || baglantiyi_isle(boru, &alici))
-                    .ok();
+                {
+                    eprintln!("tek pencere isteği işlenemedi: {e}");
+                }
             }
         })?;
     Ok(())
@@ -464,8 +471,16 @@ fn baglantiyi_isle(mut boru: File, alici: &impl Fn(Istek)) {
         }
     };
     // İstemci yanıtı okuyunca kendi ucunu kapatır; o zaman bu okuma döner ve boru kapanır.
-    if boru.write_all(&[yanit]).is_ok() {
-        boru.read_exact(&mut [0u8; 1]).ok();
+    let son = boru
+        .write_all(&[yanit])
+        .and_then(|()| boru.read_exact(&mut [0u8; 1]));
+    if let Err(e) = son
+        && !matches!(
+            e.kind(),
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+        )
+    {
+        eprintln!("tek pencere yanıtı iletilemedi: {e}");
     }
 }
 
