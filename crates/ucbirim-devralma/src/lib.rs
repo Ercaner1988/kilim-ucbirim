@@ -12,6 +12,8 @@
 mod pty;
 #[cfg(windows)]
 mod sunucu;
+#[cfg(windows)]
+pub mod tekil;
 
 #[cfg(windows)]
 pub use pty::DevralmaPty;

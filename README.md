@@ -46,6 +46,7 @@
 - **Yazma satırı (isteğe bağlı):** Pencerenin altında çok satırlı bir metin alanı. `Enter` yeni satır açar, `Ctrl+Enter` metni CLI’nın girdi satırına, imlecin olduğu yere işleyip gönderir; `Ctrl+Shift+Enter` göndermeden ekler. Claude Code’un soluk yazıyla gösterdiği yanıt önerisi satır boşken ipucu olur, `Tab` ile alınır. Öneri ekrandan okunur; CLI’nın görünümü değişirse çalışmayabilir.
 - **Pano:** Seçilen metin seçim bitince panoya alınır. Panoda görsel varsa yapıştırınca `%LOCALAPPDATA%\kilim-ucbirim\yapistirilan` altına PNG yazılır ve yolu yapıştırılır; 30 günden eski görseller silinir.
 - **Tepsi ve gizli sekmeler:** Tesbih boncuğu simgesinden pencere geri çağrılır. Başka programların açtığı konsollar öne geçebilir, arka planda ya da gizli açılabilir.
+- **Tek pencere:** Kilim açıkken yapılan her yeni açılış ayrı pencere yerine o pencerede sekme olur. Pencere yönetici yetkiliyse sekme de öyledir; başka programların açtığı konsollar ise kendi yetkileriyle kalır. Dışarıdan yalnız “bu klasörde sekme aç” ve “bu hazır konsolu devral” istekleri kabul edilir, komut kabul edilmez. Buna karşın aynı kullanıcının yetkisiz bir programı, yönetici penceresinde boş bir kabuk açtırabilir; istemiyorsanız `tek_pencere` ayarını kapatın. Tek seferlik ayrı pencere: `kilim-ucbirim --yeni-pencere`. Yetkisiz bir pencere açıkken yönetici olarak başlatılan Kilim kendi penceresini açar.
 - **Yerel komut köprüsü:** `kilim-kopru.exe` ayrı istemcidir. Ayarlarda açıkça etkinleştirilmedikçe köprü kapalıdır; yalnız geri döngüye bağlanır ve bağlantıda jeton ister. Jetonu paylaşmayın. Jeton bir yetki sınırı değil, kaza önleyicidir: aynı Windows kullanıcısıyla çalışan her program jeton dosyasını okuyabilir. Köprünün erişimi, açık uçbirim oturumlarında komut çalıştırmayı kapsar; yalnız güvendiğiniz yerel istemciler için açın. Ayrıntı: [Komut köprüsü](#komut-köprüsü-kilim-kopru).
 
 ## Örnek kullanım
@@ -123,6 +124,7 @@ Ayarlar penceresindeki seçeneklerin çoğu `ucbirim.toml` içinde düz alan ola
 | `yazma_satiri` | `false` | alttaki çok satırlı yazma satırı |
 | `secince_kopyala` | `true` | seçilen metni kendiliğinden panoya alma |
 | `uygulama_sekmesi` | `one_gecir` | başka programın açtığı konsol: `one_gecir`, `arka_planda`, `gizli` |
+| `tek_pencere` | `true` | sonraki açılışlar açık pencerede sekme olsun (yeniden başlatınca geçerli) |
 | `tepsi_simgesi` | `true` | tepside tesbih boncuğu |
 | `kapatinca_tepsiye` | `false` | pencere kapanınca sekmeler tepside sürsün |
 | `[[ozel_kabuklar]]` | yok | `id`, `ad`, `program`, `argumanlar`, `baslangic_dizini` |
@@ -207,6 +209,7 @@ Tablo yalnız çalışma alanı düzeyindeki bağımlılıkları gösterir; sand
 
 Henüz bir GitHub Release yayımlanmadı; aşağıdakiler `kilim-ucbirim` dalındadır.
 
+- Tek pencere: yeni açılışlar ve başka programların konsolları açık pencerede sekme olur.
 - Yazma satırı, seçince kopyalama, görsel yapıştırma, tepsi simgesi ve gizli sekmeler.
 - Onaylı “Olduğu Gibi Yapıştır” 1200 karakterden uzun metni artık kesmiyor.
 - Dizin yer imleri, fare ipuçlarında kısayol keşfi, ayar kayıt geri bildirimi, aynı karede sıralı klavye girdisi ve yerel Morpheus başlık seçeneği.

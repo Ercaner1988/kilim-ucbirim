@@ -80,6 +80,21 @@ impl UcbirimUygulamasi {
         }
     }
 
+    /// Tek pencere: öteki Kilim açılışlarının istediği sekmeleri bu pencerede, bu pencerenin
+    /// yetkisiyle açar ve pencereyi öne getirir.
+    pub(crate) fn istenen_sekmeleri_ac(&mut self, ctx: &Context) {
+        let istekler = ucbirim_devralma::tekil::sekme_isteklerini_al();
+        if istekler.is_empty() {
+            return;
+        }
+        for dizin in istekler {
+            let profil = self.varsayilan_profil();
+            let dizin = dizin.unwrap_or_else(|| self.ayar.etkin_baslangic_dizini());
+            self.yeni_sekme_ac(ctx, profil, dizin);
+        }
+        self.pencereyi_goster(ctx);
+    }
+
     /// İlk devralma beklenirken boş pencere kapanmamalı.
     pub(crate) fn devralma_bekleniyor(&self) -> bool {
         self.devralma_bekleme.is_some_and(|t| Instant::now() < t)

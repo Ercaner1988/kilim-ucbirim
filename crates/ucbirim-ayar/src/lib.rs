@@ -132,6 +132,8 @@ pub struct Ayarlar {
     pub tepsi_simgesi: bool,
     /// Pencereyi kapatmak sekmeleri kapatmasın, pencere tepsiye insin mi?
     pub kapatinca_tepsiye: bool,
+    /// Sonraki açılışlar yeni pencere yerine açık pencerede sekme mi açsın? Yalnız Windows.
+    pub tek_pencere: bool,
     pub ozel_kabuklar: Vec<OzelKabuk>,
     pub kisayollar: KisayolAyarlari,
 }
@@ -161,6 +163,7 @@ impl Default for Ayarlar {
             uygulama_sekmesi: UygulamaSekmesi::OneGecir,
             tepsi_simgesi: true,
             kapatinca_tepsiye: false,
+            tek_pencere: true,
             ozel_kabuklar: Vec::new(),
             kisayollar: KisayolAyarlari::default(),
         }
@@ -554,7 +557,7 @@ mod sinama {
     fn yazma_ve_tepsi_ayarlari_eski_dosyada_varsayilan_kalir_ve_gidip_gelir() {
         let eski: Ayarlar = toml::from_str("yazi_tipi = 'Cascadia Mono'").unwrap();
         assert!(!eski.yazma_satiri && eski.secince_kopyala);
-        assert!(eski.tepsi_simgesi && !eski.kapatinca_tepsiye);
+        assert!(eski.tepsi_simgesi && !eski.kapatinca_tepsiye && eski.tek_pencere);
         assert_eq!(eski.uygulama_sekmesi, UygulamaSekmesi::OneGecir);
 
         let secili = Ayarlar {

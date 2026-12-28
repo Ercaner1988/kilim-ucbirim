@@ -15,11 +15,8 @@ use crate::pty::{DevralmaPty, Tutamak};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::ffi::c_void;
-use std::sync::OnceLock;
 use std::sync::mpsc;
-use windows::Win32::Foundation::{
-    DUPLICATE_SAME_ACCESS, DuplicateHandle, E_FAIL, E_POINTER, HANDLE, S_OK,
-};
+use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, E_POINTER, HANDLE, S_OK};
 use windows::Win32::Security::SECURITY_ATTRIBUTES;
 use windows::Win32::System::Com::{
     CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoInitializeEx, CoRegisterClassObject,
@@ -65,21 +62,59 @@ unsafe trait ITerminalHandoff3: IUnknown {
     ) -> HRESULT;
 }
 
-static KUYRUK: Mutex<VecDeque<DevralmaIstegi>> = Mutex::new(VecDeque::new());
-static UYANDIRICI: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// Henüz okunmaya başlanmamış devir: tutamaklar başka bir Kilim sürecine aktarılabilir.
+pub(crate) struct HamDevir {
+    /// oku, yaz, sinyal, referans, sunucu, istemci
+    pub(crate) tutamaklar: [Tutamak; 6],
+    pub(crate) baslik: String,
+    pub(crate) goster: bool,
+}
 
-/// Yeni devralma geldiğinde arayüzü uyandıracak işlevi bir kez kurar.
-pub fn uyandirici_kur(f: Box<dyn Fn() + Send + Sync>) {
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "uyandırıcı bir kez kurulur; sonraki çağrılar belgelendiği gibi yok sayılır"
-    )]
-    let _ = UYANDIRICI.set(f);
+type Uyandirici = Box<dyn Fn() + Send + Sync>;
+
+static KUYRUK: Mutex<VecDeque<HamDevir>> = Mutex::new(VecDeque::new());
+static UYANDIRICI: Mutex<Option<Uyandirici>> = Mutex::new(None);
+
+/// Yeni istek geldiğinde çağrılacak işlevi kurar; öncekinin yerine geçer.
+pub fn uyandirici_kur(f: Uyandirici) {
+    *UYANDIRICI.lock() = Some(f);
+}
+
+pub(crate) fn uyandir() {
+    if let Some(f) = UYANDIRICI.lock().as_ref() {
+        f();
+    }
+}
+
+pub(crate) fn kuyruga_ekle(devir: HamDevir) {
+    KUYRUK.lock().push_back(devir);
+    uyandir();
+}
+
+pub(crate) fn basa_koy(devir: HamDevir) {
+    KUYRUK.lock().push_front(devir);
+}
+
+pub(crate) fn siradakini_al() -> Option<HamDevir> {
+    KUYRUK.lock().pop_front()
 }
 
 /// Bekleyen devralma isteklerini kuyruktan alır.
 pub fn bekleyenleri_al() -> Vec<DevralmaIstegi> {
-    KUYRUK.lock().drain(..).collect()
+    let bekleyen: Vec<_> = KUYRUK.lock().drain(..).collect();
+    bekleyen
+        .into_iter()
+        .filter_map(|d| {
+            let pty = DevralmaPty::yeni(d.tutamaklar)
+                .inspect_err(|e| eprintln!("devralınan konsol okunamadı: {e}"))
+                .ok()?;
+            Some(DevralmaIstegi {
+                pty,
+                baslik: d.baslik,
+                goster: d.goster,
+            })
+        })
+        .collect()
 }
 
 /// İstemci pencereyi görünür mü istedi? (`STARTF_USESHOWWINDOW` + `SW_*`; simge/gizli değilse evet.)
@@ -139,37 +174,33 @@ impl ITerminalHandoff3_Impl for Devralma_Impl {
         let goster =
             unsafe { startup.as_ref() }.is_none_or(|s| gorunur_mu(s.dwFlags, s.wShowWindow));
 
-        let kur = || -> windows_core::Result<(DevralmaPty, HANDLE, HANDLE)> {
+        let kur = || -> windows_core::Result<([Tutamak; 6], HANDLE, HANDLE)> {
             // Girdi: biz yazarız, konsol okur. Çıktı: konsol yazar, biz okuruz.
             let (pty_girdi, biz_yaz) = boru()?;
             let (biz_oku, pty_cikti) = boru()?;
-            let pty = DevralmaPty::yeni(
+            let tutamaklar = [
                 Tutamak::yeni(biz_oku),
                 Tutamak::yeni(biz_yaz),
                 cogalt(signal)?,
                 cogalt(reference)?,
                 cogalt(server)?,
                 cogalt(client)?,
-            )
-            .map_err(|_| windows_core::Error::from(E_FAIL))?;
-            Ok((pty, pty_girdi, pty_cikti))
+            ];
+            Ok((tutamaklar, pty_girdi, pty_cikti))
         };
         match kur() {
-            Ok((pty, pty_girdi, pty_cikti)) => {
+            Ok((tutamaklar, pty_girdi, pty_cikti)) => {
                 // SAFETY: işaretçiler boş değil (yukarıda denetlendi); [out] tutamaklar
                 // COM tarafından çağırana aktarılır ve burada kapatılır.
                 unsafe {
                     *r#in = pty_girdi;
                     *out = pty_cikti;
                 }
-                KUYRUK.lock().push_back(DevralmaIstegi {
-                    pty,
+                kuyruga_ekle(HamDevir {
+                    tutamaklar,
                     baslik,
                     goster,
                 });
-                if let Some(f) = UYANDIRICI.get() {
-                    f();
-                }
                 S_OK
             }
             Err(e) => e.code(),

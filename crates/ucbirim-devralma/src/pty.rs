@@ -39,7 +39,11 @@ impl Tutamak {
         Self(h.0 as isize)
     }
 
-    fn h(&self) -> HANDLE {
+    pub(crate) fn deger(&self) -> isize {
+        self.0
+    }
+
+    pub(crate) fn h(&self) -> HANDLE {
         HANDLE(self.0 as *mut c_void)
     }
 }
@@ -133,12 +137,7 @@ impl DevralmaPty {
     /// `oku`: konsol çıktısını okuduğumuz uç, `yaz`: girdi yazdığımız uç. Diğerleri
     /// `EstablishPtyHandoff`'tan çoğaltılmış sahipli tutamaklardır.
     pub(crate) fn yeni(
-        oku: Tutamak,
-        yaz: Tutamak,
-        sinyal: Tutamak,
-        referans: Tutamak,
-        sunucu: Tutamak,
-        istemci: Tutamak,
+        [oku, yaz, sinyal, referans, sunucu, istemci]: [Tutamak; 6],
     ) -> io::Result<Self> {
         let ortak = Arc::new(Ortak::default());
 
