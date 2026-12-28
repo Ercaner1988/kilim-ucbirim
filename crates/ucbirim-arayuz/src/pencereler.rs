@@ -12,6 +12,7 @@ use kilim_tema::{
 };
 use ucbirim_ayar::{
     ArayuzDili, Ayarlar, Eylem, GpuArkaUcSecimi, KisayolAyarlari, SekmeKenarlikRengi,
+    UygulamaSekmesi,
 };
 use ucbirim_cekirdek::{KabukProfili, YapistirmaAnalizi};
 use ucbirim_tuval::UcbirimRenkleri;
@@ -38,7 +39,8 @@ pub fn kapatma_boncugu(ui: &mut egui::Ui, id: &'static str, etiket: &'static str
 /// Modal başlık satırı: solda **kimlik boncuğu**, sağda kırmızı akik kapatma boncuğu.
 ///
 /// Boncuk dili (temalarda tutarlı): kapatma → akik, yeni → firuze, menü → kehribar,
-/// ayarlar → telkari, buyruk paleti → lapis, hakkında → sırma, arama → nazar.
+/// ayarlar → telkari, buyruk paleti → lapis, hakkında → sırma, arama → nazar,
+/// tepsi ve gizli sekmeler → tesbih.
 fn pencere_basligi(
     ui: &mut egui::Ui,
     kimlik: kilim_tema::Boncuk,
@@ -146,7 +148,7 @@ pub fn yapistirma_onayi_ciz(
                         .clicked()
                         || ui.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Enter))
                     {
-                        karar = Some(YapistirmaKarari::OlduguGibi(analiz.onizleme.clone()));
+                        karar = Some(YapistirmaKarari::OlduguGibi(analiz.metin.clone()));
                     }
                     if ui
                         .add(dugme(
@@ -315,6 +317,11 @@ pub fn buyruk_paleti_ciz(
                         "Open Directory in Windows Explorer",
                     ),
                     Eylem::GezgindeAc,
+                ),
+                satir(dil.metin("Yazma Satırı", "Composer"), Eylem::YazmaSatiri),
+                satir(
+                    dil.metin("Gizli Sekmeleri Göster", "Show Hidden Tabs"),
+                    Eylem::GizliSekmeleriGoster,
                 ),
                 satir(dil.metin("Kopyala", "Copy"), Eylem::Kopyala),
                 satir(dil.metin("Yapıştır", "Paste"), Eylem::Yapistir),
@@ -787,6 +794,77 @@ pub fn ayarlar_penceresi_ciz(
                         ),
                     )
                     .changed();
+                });
+
+                kart(ui, palet, |ui| {
+                    kart_basligi(
+                        ui,
+                        dil.metin("Yazma, Pano ve Tepsi", "Composer, Clipboard and Tray"),
+                        palet,
+                    );
+                    degisti |= kilim_tema::kutu(
+                        ui,
+                        &mut ayar.yazma_satiri,
+                        dil.metin(
+                            "Altta çok satırlı yazma satırı (Ctrl+Enter gönderir)",
+                            "Multi-line composer at the bottom (Ctrl+Enter sends)",
+                        ),
+                    )
+                    .changed();
+                    degisti |= kilim_tema::kutu(
+                        ui,
+                        &mut ayar.secince_kopyala,
+                        dil.metin(
+                            "Seçilen metni kendiliğinden panoya al",
+                            "Copy selected text automatically",
+                        ),
+                    )
+                    .changed();
+                    ui.horizontal(|ui| {
+                        ui.label(dil.metin("Uygulamaların açtığı konsol:", "Consoles opened by apps:"));
+                        let ad = |s| match s {
+                            UygulamaSekmesi::OneGecir => dil.metin("Öne geçsin", "Bring to front"),
+                            UygulamaSekmesi::ArkaPlanda => {
+                                dil.metin("Arka planda sekme olsun", "Open as background tab")
+                            }
+                            UygulamaSekmesi::Gizli => dil.metin("Gizli açılsın", "Open hidden"),
+                        };
+                        egui::ComboBox::from_id_salt("uygulama-sekmesi")
+                            .selected_text(ad(ayar.uygulama_sekmesi))
+                            .show_ui(ui, |ui| {
+                                for s in [
+                                    UygulamaSekmesi::OneGecir,
+                                    UygulamaSekmesi::ArkaPlanda,
+                                    UygulamaSekmesi::Gizli,
+                                ] {
+                                    degisti |= ui
+                                        .selectable_value(&mut ayar.uygulama_sekmesi, s, ad(s))
+                                        .changed();
+                                }
+                            });
+                    });
+                    if cfg!(windows) {
+                        degisti |= kilim_tema::kutu(
+                            ui,
+                            &mut ayar.tepsi_simgesi,
+                            dil.metin(
+                                "Tepside tesbih boncuğu simgesi",
+                                "Prayer-bead icon in the tray",
+                            ),
+                        )
+                        .changed();
+                        ui.add_enabled_ui(ayar.tepsi_simgesi, |ui| {
+                            degisti |= kilim_tema::kutu(
+                                ui,
+                                &mut ayar.kapatinca_tepsiye,
+                                dil.metin(
+                                    "Pencere kapatılınca sekmeler tepside sürsün",
+                                    "Keep tabs running in the tray when the window closes",
+                                ),
+                            )
+                            .changed();
+                        });
+                    }
                 });
 
                 kart(ui, palet, |ui| {

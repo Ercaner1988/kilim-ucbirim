@@ -49,6 +49,10 @@ pub enum Eylem {
     YaziBuyut,
     YaziKucult,
     YaziSifirla,
+    /// Yazma satırını açar, odağı satır ile uçbirim arasında gezdirir.
+    YazmaSatiri,
+    /// Arka planda gizli açılmış uygulama sekmelerini şeride alır.
+    GizliSekmeleriGoster,
 }
 
 /// Ayrıştırılmış tek bir tuş birleşimi.
@@ -276,6 +280,8 @@ impl KisayolAyarlari {
         ekle(Eylem::GezgindeAc, "Ctrl+Shift+F10");
         ekle(Eylem::DizinYoluKopyala, "Ctrl+Shift+F11");
         ekle(Eylem::UstDizineGec, "Ctrl+Shift+F12");
+        ekle(Eylem::YazmaSatiri, "Ctrl+Shift+Y");
+        ekle(Eylem::GizliSekmeleriGoster, "Ctrl+Shift+G");
 
         ekle(Eylem::GecmisteAra, &self.gecmiste_ara);
         ekle(Eylem::GecmisteGeriAra, &self.gecmiste_geri_ara);

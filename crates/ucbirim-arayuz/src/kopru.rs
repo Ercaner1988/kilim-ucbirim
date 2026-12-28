@@ -206,7 +206,7 @@ fn son_kirp(ham: &[u8], en_cok: usize) -> &[u8] {
 }
 
 /// Açık sekmelerdeki bütün bölmeleri köprü kaydına çevirir.
-pub fn taniticilari_topla(sekmeler: &[Sekme]) -> Vec<Tanitici> {
+pub fn taniticilari_topla<'a>(sekmeler: impl IntoIterator<Item = &'a Sekme>) -> Vec<Tanitici> {
     let mut cikti = Vec::new();
     for sekme in sekmeler {
         let Some(kok) = &sekme.kok else { continue };
@@ -274,6 +274,17 @@ mod sinama {
             egui::Context::default(),
         )
         .expect("ConPTY oturumu açılmalı");
+
+        // İstem gelmeden yollanan buyrukta ConPTY'nin boş ilk ekranı ve cmd'nin açılış gecikmesi
+        // "çıktı bitti" sessizliği sayılabiliyordu.
+        let bas = std::time::Instant::now();
+        let istem_var = || {
+            oturum.tumunu_sec();
+            oturum.secili_metin().is_some_and(|m| m.contains('>'))
+        };
+        while !istem_var() && bas.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
 
         let kayit = Kayit::default();
         kayit.yenile(vec![Tanitici {

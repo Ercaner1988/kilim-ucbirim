@@ -1,0 +1,409 @@
+//! Pencerenin sekme dışı durumu: gizli sekmeler, tepsi, bildirim, yazma satırının gönderimi.
+
+use super::*;
+
+/// Köşeli yapıştırmadan sonra Enter bu kadar bekletilir: CLI'lar yapıştırmayı ayrı bir okumada
+/// işler, hemen ardından gelen Enter'ı yapıştırmanın parçası sayıp göndermeyebilir.
+const ENTER_GECIKMESI: Duration = Duration::from_millis(150);
+const BILDIRIM_SURESI: Duration = Duration::from_millis(1600);
+
+impl UcbirimUygulamasi {
+    /// Sekmeyi oturumunu kapatmadan şeritten kaldırır. Son görünür sekme gizlenmez.
+    pub(crate) fn sekmeyi_gizle(&mut self, idx: usize) {
+        if self.sekmeler.len() < 2 || idx >= self.sekmeler.len() {
+            return;
+        }
+        self.gizli_sekmeler.push(self.sekmeler.remove(idx));
+        if self.etkin_sekme > idx || self.etkin_sekme >= self.sekmeler.len() {
+            self.etkin_sekme -= 1;
+        }
+    }
+
+    pub(crate) fn gizliyi_goster(&mut self, idx: usize) {
+        if idx < self.gizli_sekmeler.len() {
+            self.sekmeler.push(self.gizli_sekmeler.remove(idx));
+            self.etkin_sekme = self.sekmeler.len() - 1;
+        }
+    }
+
+    pub(crate) fn gizlileri_goster(&mut self) {
+        while !self.gizli_sekmeler.is_empty() {
+            self.gizliyi_goster(0);
+        }
+    }
+
+    pub(crate) fn tepsi_var(&self) -> bool {
+        self.tepsi.is_some()
+    }
+
+    pub(crate) fn pencereyi_gizle(&self, ctx: &Context) {
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+    }
+
+    /// Pencereyi tepsiden ya da simge durumundan öne getirir; gösterecek sekme yoksa açar.
+    pub(crate) fn pencereyi_goster(&mut self, ctx: &Context) {
+        if self.sekmeler.is_empty() {
+            let (profil, dizin) = (self.varsayilan_profil(), self.etkin_dizin());
+            self.yeni_sekme_ac(ctx, profil, dizin);
+        }
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+    }
+
+    /// Görünür sekme kalmadığında: gizli konsol çalışıyorsa tepside bekle (tepsi yoksa konsolu
+    /// göster), hiçbiri yoksa kapan.
+    pub(crate) fn sekme_kalmadiysa(&mut self, ctx: &Context) {
+        if !self.sekmeler.is_empty() {
+            return;
+        }
+        if self.gizli_sekmeler.is_empty() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            ctx.request_repaint();
+        } else if !self.tepsi_var() {
+            self.gizlileri_goster();
+        } else if ctx.input(|i| i.viewport().visible().unwrap_or(true)) {
+            self.pencereyi_gizle(ctx);
+        }
+    }
+
+    /// Ayardaki tepsi tercihini uygular ve tepsiden gelen eylemleri çalıştırır.
+    pub(crate) fn tepsiyi_esitle(&mut self, ctx: &Context) {
+        if !self.ayar.tepsi_simgesi {
+            self.tepsi = None;
+            self.tepsi_dili = None;
+            self.tepsi_denendi = false;
+            return;
+        }
+        if self.tepsi.is_none() && !self.tepsi_denendi {
+            self.tepsi_denendi = true;
+            // Tesbih boncuğunu öteki Kilim uygulamalarının hiçbiri kullanmıyor.
+            let png = include_bytes!("../assets/tepsi-tesbih.png");
+            self.tepsi = Tepsi::kur(ctx, png, "Kilim Uçbirim")
+                .inspect_err(|e| eprintln!("{e}"))
+                .ok();
+        }
+        let Some(tepsi) = &self.tepsi else { return };
+        let dil = self.ayar.arayuz_dili;
+        if self.tepsi_dili != Some(dil) {
+            self.tepsi_dili = Some(dil);
+            tepsi.ogeleri_yaz(&[
+                dil.metin("Pencereyi Göster", "Show Window"),
+                dil.metin("Yeni Sekme", "New Tab"),
+                dil.metin("Gizli Sekmeleri Göster", "Show Hidden Tabs"),
+                "",
+                dil.metin("Çık", "Quit"),
+            ]);
+        }
+        let gizli = self.gizli_sekmeler.len();
+        tepsi.ipucu_yaz(&if gizli == 0 {
+            "Kilim Uçbirim".to_owned()
+        } else {
+            let ad = dil.metin("gizli sekme", "hidden tabs");
+            format!("Kilim Uçbirim · {gizli} {ad}")
+        });
+        for olay in tepsi.al() {
+            self.tepsi_olayi(ctx, olay);
+        }
+    }
+
+    pub(crate) fn tepsi_olayi(&mut self, ctx: &Context, olay: TepsiOlayi) {
+        match olay {
+            TepsiOlayi::Tik | TepsiOlayi::Oge(0) => self.pencereyi_goster(ctx),
+            TepsiOlayi::Oge(1) => {
+                let (profil, dizin) = (self.varsayilan_profil(), self.etkin_dizin());
+                self.yeni_sekme_ac(ctx, profil, dizin);
+                self.pencereyi_goster(ctx);
+            }
+            TepsiOlayi::Oge(2) => {
+                self.gizlileri_goster();
+                self.pencereyi_goster(ctx);
+            }
+            TepsiOlayi::Oge(4) => {
+                self.cikis_istendi = true;
+                self.tum_sekmeleri_kapat();
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                ctx.request_repaint();
+            }
+            TepsiOlayi::Oge(_) => {}
+        }
+    }
+
+    pub(crate) fn tum_sekmeleri_kapat(&mut self) {
+        self.gizlileri_goster();
+        for i in (0..self.sekmeler.len()).rev() {
+            self.sekme_kapat(i);
+        }
+    }
+
+    pub(crate) fn bildir(&mut self, metin: impl Into<String>) {
+        self.bildirim = Some((metin.into(), Instant::now()));
+    }
+
+    /// Kısa süreli bildirim ("Metin kopyalandı"); tıklamayı ve odağı almaz.
+    pub(crate) fn bildirimi_ciz(&mut self, ctx: &Context, palet: &TasarimPaleti) {
+        let Some((metin, an)) = &self.bildirim else {
+            return;
+        };
+        let Some(kalan) = BILDIRIM_SURESI.checked_sub(an.elapsed()) else {
+            self.bildirim = None;
+            return;
+        };
+        ctx.request_repaint_after(kalan);
+        egui::Area::new(egui::Id::unique("ucbirim-bildirim"))
+            .order(egui::Order::Tooltip)
+            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -56.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                Frame::NONE
+                    .fill(palet.yuzey)
+                    .stroke(egui::Stroke::new(1.0, palet.vurgu))
+                    .corner_radius(6)
+                    .inner_margin(egui::Margin::symmetric(12, 6))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(metin).size(12.5).color(palet.murekkep));
+                    });
+            });
+    }
+
+    pub(crate) fn secimi_kopyala(&mut self, ctx: &Context) {
+        if let Some(metin) = self.etkin_bolme().and_then(BolmeOturumu::secili_metin)
+            && !metin.trim().is_empty()
+        {
+            ctx.copy_text(metin);
+            self.bildir(
+                self.ayar
+                    .arayuz_dili
+                    .metin("Metin kopyalandı", "Text copied"),
+            );
+        }
+    }
+
+    /// Panodaki görseli dosyaya yazar ve etkin kabuğa göre alıntılanmış yolunu döndürür.
+    pub(crate) fn gorseli_yola_cevir(&mut self, gorsel: &egui::ColorImage) -> Option<String> {
+        let tur = self.etkin_bolme()?.kabuk_turu();
+        let dil = self.ayar.arayuz_dili;
+        match pano_gorseli::kaydet(gorsel, &pano_gorseli::gorsel_dizini()) {
+            Ok(yol) => {
+                self.bildir(dil.metin("Görselin yolu yapıştırıldı", "Image path pasted"));
+                Some(yolu_alintila(&yol, tur))
+            }
+            Err(e) => {
+                let mesaj = dil.metin("Görsel kaydedilemedi", "Could not save the image");
+                self.bildir(format!("{mesaj}: {e}"));
+                None
+            }
+        }
+    }
+
+    /// Yazma satırındaki metni CLI satırına işler; `enter` ise ardından gönderir.
+    pub(crate) fn yazma_gonder(&mut self, ctx: &Context, enter: bool) {
+        let metin = self.yazma.taslak.trim_end().to_owned();
+        let Some(bolme) = self.etkin_bolme() else {
+            return;
+        };
+        if metin.trim().is_empty() || self.bekleyen_enter.is_some() {
+            return;
+        }
+        let id = bolme.id;
+        let koseli = bolme.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        self.pty_yapistir(&metin);
+        self.yazma.taslak.clear();
+        self.yazma.oneri = None;
+        if !enter {
+            return;
+        }
+        let bekleme = if koseli {
+            ENTER_GECIKMESI
+        } else {
+            Duration::ZERO
+        };
+        self.bekleyen_enter = Some((id, Instant::now() + bekleme));
+        self.bekleyen_enteri_gonder(ctx);
+    }
+
+    pub(crate) fn bekleyen_enteri_gonder(&mut self, ctx: &Context) {
+        let Some((id, an)) = self.bekleyen_enter else {
+            return;
+        };
+        let kalan = an.saturating_duration_since(Instant::now());
+        if !kalan.is_zero() {
+            ctx.request_repaint_after(kalan);
+            return;
+        }
+        self.bekleyen_enter = None;
+        // Metin hangi bölmeye gittiyse Enter da oraya: arada sekme değişmiş olabilir.
+        if let Some(b) = self
+            .sekmeler
+            .iter()
+            .chain(&self.gizli_sekmeler)
+            .find_map(|s| s.kok.as_ref()?.bul(id))
+        {
+            b.yazi_gonder(&b"\r"[..]);
+        }
+    }
+
+    pub(crate) fn yazma_eylemini_uygula(&mut self, ctx: &Context, eylem: YazmaEylemi) {
+        match eylem {
+            YazmaEylemi::Gonder => self.yazma_gonder(ctx, true),
+            YazmaEylemi::Ekle => self.yazma_gonder(ctx, false),
+            YazmaEylemi::PanoIste => ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+        }
+    }
+
+    pub(crate) fn yazma_satirini_ac(&mut self, ctx: &Context, acik: bool) {
+        self.ayar.yazma_satiri = acik;
+        if acik {
+            self.yazma.odaklan();
+        } else {
+            self.yazma.odagi_birak(ctx);
+        }
+        if let Err(e) = Ayarlar::yazma_satirini_kaydet(acik) {
+            let mesaj = self
+                .ayar
+                .arayuz_dili
+                .metin("Ayar kaydedilemedi", "Settings not saved");
+            self.bildir(format!("{mesaj}: {e}"));
+        }
+    }
+
+    /// Pencere görünmese de süren işler: uygulama konsolları, biten oturumlar, köprü.
+    pub(crate) fn arka_plan_isleri(&mut self, ctx: &Context) {
+        self.devralmalari_ac(ctx);
+        self.cikan_sekmeleri_temizle(ctx);
+        self.kopru_durumunu_esitle();
+        self.bekleyen_enteri_gonder(ctx);
+    }
+}
+
+#[cfg(test)]
+#[cfg(windows)]
+mod sinama {
+    use super::*;
+    use crate::klavye_sinamasi::bas;
+    use egui::{Modifiers, RawInput};
+
+    fn cmd_uygulamasi(ctx: &Context) -> UcbirimUygulamasi {
+        let cc = kilim_pencere::eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = UcbirimUygulamasi::yeni(&cc);
+        app.ayar.kisayollar = Default::default();
+        app.tum_sekmeleri_kapat();
+        let cmd = kurulu_kabuklari_algila(&[], Some("cmd"))
+            .into_iter()
+            .find(|p| p.id == "cmd")
+            .expect("Windows üzerinde cmd bulunmalı");
+        app.yeni_sekme_ac(ctx, cmd, std::env::temp_dir());
+        app
+    }
+
+    fn ekran(app: &UcbirimUygulamasi) -> String {
+        let bolme = app.etkin_bolme().unwrap();
+        bolme.tumunu_sec();
+        let metin = bolme.secili_metin().unwrap_or_default();
+        bolme.secimi_temizle();
+        metin
+    }
+
+    fn bekle(app: &mut UcbirimUygulamasi, ctx: &Context, kosul: impl Fn(&str) -> bool) -> String {
+        let bas = Instant::now();
+        loop {
+            app.bekleyen_enteri_gonder(ctx);
+            let metin = ekran(app);
+            if kosul(&metin) || bas.elapsed() > Duration::from_secs(10) {
+                return metin;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    fn kare(app: &mut UcbirimUygulamasi, ctx: &Context, events: Vec<Event>) {
+        let girdi = RawInput {
+            events,
+            ..Default::default()
+        };
+        ctx.run_ui(girdi, |ui| app.klavye_ve_pano_isle(ui.ctx()))
+            .textures_delta
+            .clear();
+    }
+
+    #[test]
+    fn yazma_satiri_clideki_yazinin_arkasina_eklenip_gonderilir() {
+        let ctx = Context::default();
+        let mut app = cmd_uygulamasi(&ctx);
+        app.ayar.yazma_satiri = true;
+        bekle(&mut app, &ctx, |m| m.contains('>'));
+
+        app.etkin_bolme().unwrap().yazi_gonder(&b"echo ON"[..]);
+        app.yazma.odakta = true;
+        // Odak yazma satırındayken harfler ve Esc uçbirime gitmez.
+        kare(
+            &mut app,
+            &ctx,
+            vec![
+                Event::Text("KACAK".into()),
+                bas(Key::Escape, Modifiers::NONE),
+            ],
+        );
+        app.yazma.taslak = "EK\n".into();
+        kare(&mut app, &ctx, vec![bas(Key::Enter, Modifiers::CTRL)]);
+        let metin = bekle(&mut app, &ctx, |m| m.lines().any(|s| s.trim() == "ONEK"));
+        assert!(metin.lines().any(|s| s.trim() == "ONEK"), "{metin}");
+        assert!(!metin.contains("KACAK"), "{metin}");
+        assert!(app.yazma.taslak.is_empty() && app.bekleyen_enter.is_none());
+    }
+
+    #[test]
+    fn ctrl_shift_enter_gondermeden_ekler() {
+        let ctx = Context::default();
+        let mut app = cmd_uygulamasi(&ctx);
+        app.ayar.yazma_satiri = true;
+        bekle(&mut app, &ctx, |m| m.contains('>'));
+        app.yazma.odakta = true;
+        app.yazma.taslak = "echo BEKLE".into();
+        kare(
+            &mut app,
+            &ctx,
+            vec![bas(Key::Enter, Modifiers::CTRL | Modifiers::SHIFT)],
+        );
+        assert!(app.bekleyen_enter.is_none());
+        let metin = bekle(&mut app, &ctx, |m| m.contains("echo BEKLE"));
+        assert!(metin.contains("echo BEKLE"), "{metin}");
+        assert!(!metin.lines().any(|s| s.trim() == "BEKLE"), "{metin}");
+    }
+
+    #[test]
+    fn gizli_sekme_oturumu_kapanmaz_ve_geri_gelir() {
+        let ctx = Context::default();
+        let mut app = cmd_uygulamasi(&ctx);
+        let ilk = app.sekmeler[0].id;
+        app.sekmeyi_gizle(0);
+        assert_eq!(app.sekmeler.len(), 1, "son görünür sekme gizlenmez");
+
+        app.eylemi_calistir(&ctx, Eylem::YeniSekme);
+        let ikinci = app.sekmeler[1].id;
+        app.sekme_eylemini_uygula(&ctx, SekmeEylemi::Gizle(0));
+        assert_eq!(app.sekmeler[app.etkin_sekme].id, ikinci);
+        assert_eq!(app.gizli_sekmeler[0].id, ilk);
+        // Görünür sekmeleri kapatan eylemler gizliye dokunmaz; tepsi yokken gizli geri gelir.
+        app.sekme_eylemini_uygula(&ctx, SekmeEylemi::Kapat(0));
+        assert_eq!(app.sekmeler.len(), 1);
+        assert_eq!(app.sekmeler[app.etkin_sekme].id, ilk);
+        assert!(!app.etkin_bolme().unwrap().cikti_mi());
+    }
+
+    #[test]
+    fn arkada_ve_gizli_acilan_sekme_etkin_sekmeyi_degistirmez() {
+        let ctx = Context::default();
+        let mut app = cmd_uygulamasi(&ctx);
+        let ilk = app.sekmeler[0].id;
+        for yer in [SekmeYeri::Arkada, SekmeYeri::Gizli] {
+            let profil = app.sekmeler[0].baslangic_kabugu.clone();
+            let oturum = app
+                .yeni_oturum_kur(&ctx, profil.clone(), std::env::temp_dir())
+                .unwrap();
+            app.sekme_ekle(oturum, profil, yer);
+            assert_eq!(app.sekmeler[app.etkin_sekme].id, ilk);
+        }
+        assert_eq!((app.sekmeler.len(), app.gizli_sekmeler.len()), (2, 1));
+    }
+}

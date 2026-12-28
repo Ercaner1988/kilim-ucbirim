@@ -70,6 +70,10 @@ pub trait KilimUygulama {
     /// için: `tercih.ortaktan_tazele(ctx)`). Öntanımlı: bir şey yapmaz.
     fn kare_basi(&mut self, _ctx: &Context) {}
 
+    /// Pencere görünmese de (tepside, simge durumunda) her uyanışta, çizimden önce çağrılır.
+    /// Burada çizim yapılmaz; tepsi olayları ve arka plan işleri için. Öntanımlı: bir şey yapmaz.
+    fn arka_plan(&mut self, _ctx: &Context) {}
+
     /// Üst başlık / sekme çubuğunun sol ve orta bölümünü çizer.
     /// Sağdaki pencere denetim düğmeleri (`—`, `☐`, `×`) katman tarafından yerleştirilir.
     fn ust_cubuk(&mut self, ui: &mut Ui, denetim: &mut PencereDenetimi);
@@ -243,6 +247,10 @@ impl<A: KilimUygulama> KilimCerceve<A> {
 }
 
 impl<A: KilimUygulama> eframe::App for KilimCerceve<A> {
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.uygulama.arka_plan(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.kare(ui);
     }

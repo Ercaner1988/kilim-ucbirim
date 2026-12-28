@@ -7,6 +7,7 @@ pub mod ayar;
 pub mod cerceve;
 pub mod dugmeler;
 pub mod tasarim;
+pub mod tepsi;
 pub mod wgpu_kur;
 pub mod win32;
 
@@ -22,6 +23,7 @@ pub use tasarim::{
     SIZE_SUBTITLE, SIZE_TITLE, TasarimPaleti, batmis_kagit, inter_yazilarini_ekle,
     inter_yazilarini_kur, kagit_kart, kart, piksele_yuvarla, yazi_tipi, zengin_metin,
 };
+pub use tepsi::{Tepsi, TepsiOlayi};
 pub use wgpu_kur::{bagdastirici_ozeti, wgpu_yapilandirmasi};
 
 use eframe::egui::ViewportBuilder;

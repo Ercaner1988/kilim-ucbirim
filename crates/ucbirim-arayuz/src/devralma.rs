@@ -1,9 +1,10 @@
 //! Windows varsayılan uçbirim devri: COM'dan gelen konsolları sekme olarak açar.
 
-use crate::UcbirimUygulamasi;
+use crate::{SekmeYeri, UcbirimUygulamasi};
 use egui::{Context, UserAttentionType, ViewportCommand};
 use std::path::Path;
 use std::time::{Duration, Instant};
+use ucbirim_ayar::UygulamaSekmesi;
 use ucbirim_cekirdek::{BolmeOturumu, pencere_boyutu};
 
 /// `-Embedding` ile açılınca ilk devralma için boş pencerenin kapanmadan bekleyeceği süre.
@@ -37,6 +38,12 @@ impl UcbirimUygulamasi {
         }
         let ilk_pencere = self.devralma_bekleme.take().is_some();
         let goster = istekler.iter().any(|i| i.goster);
+        // Tepsi yoksa gizli açılan konsola ulaşacak pencere de kalmayabilir: o zaman sekme olsun.
+        let yer = match self.ayar.uygulama_sekmesi {
+            UygulamaSekmesi::OneGecir => SekmeYeri::Onde,
+            UygulamaSekmesi::Gizli if !ilk_pencere || self.tepsi_var() => SekmeYeri::Gizli,
+            UygulamaSekmesi::Gizli | UygulamaSekmesi::ArkaPlanda => SekmeYeri::Arkada,
+        };
         for istek in istekler {
             let mut profil = self.varsayilan_profil();
             if let Some(ad) = sekme_adi(&istek.baslik) {
@@ -52,11 +59,16 @@ impl UcbirimUygulamasi {
                 ctx.clone(),
                 istek.pty,
             ) {
-                Ok(oturum) => self.sekme_ekle(oturum, profil),
+                Ok(oturum) => self.sekme_ekle(oturum, profil, yer),
                 Err(e) => eprintln!("devralınan konsol açılamadı: {e}"),
             }
         }
-        if ilk_pencere && goster {
+        if yer == SekmeYeri::Gizli {
+            // Kullanıcı gizli istedi: ne öne gel ne de görev çubuğunda yanıp sön.
+            if ilk_pencere {
+                self.pencereyi_gizle(ctx);
+            }
+        } else if ilk_pencere && goster {
             // COM ile başlatılan pencere simge durumunda açılabiliyor: aç ve öne getir.
             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(ViewportCommand::Focus);

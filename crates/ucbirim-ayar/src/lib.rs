@@ -54,6 +54,19 @@ pub enum SekmeKenarlikRengi {
     Akik,
 }
 
+/// Başka bir programın açtığı konsolun (Windows varsayılan uçbirim devri) sekmesi nasıl gelsin?
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UygulamaSekmesi {
+    /// Sekme açılır ve öne geçer.
+    #[default]
+    OneGecir,
+    /// Sekme şeride eklenir ama bulunduğunuz sekme değişmez.
+    ArkaPlanda,
+    /// Sekme şeritte görünmez; şeritteki boncuk sayar ve istenince gösterir.
+    Gizli,
+}
+
 /// Kullanıcı arayüzünün kayıtlı dili. Eski ayarlarda Türkçe korunur.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -110,6 +123,15 @@ pub struct Ayarlar {
     /// Yerel komut köprüsü açık mı? Varsayılan `false`: köprü yalnız kullanıcı
     /// ayarlardan açtığında `127.0.0.1` üzerinde dinler ve jetonla el sıkışır.
     pub kopru_etkin: bool,
+    /// Pencerenin altında çok satırlı yazma satırı gösterilsin mi (`Ctrl+Enter` gönderir)?
+    pub yazma_satiri: bool,
+    /// Fareyle seçilen metin seçim bitince kendiliğinden panoya alınsın mı?
+    pub secince_kopyala: bool,
+    pub uygulama_sekmesi: UygulamaSekmesi,
+    /// Bildirim alanında (tepside) boncuk simgesi gösterilsin mi? Yalnız Windows.
+    pub tepsi_simgesi: bool,
+    /// Pencereyi kapatmak sekmeleri kapatmasın, pencere tepsiye insin mi?
+    pub kapatinca_tepsiye: bool,
     pub ozel_kabuklar: Vec<OzelKabuk>,
     pub kisayollar: KisayolAyarlari,
 }
@@ -134,6 +156,11 @@ impl Default for Ayarlar {
             terminal_zemin_rengi: None,
             terminal_zemin_opakligi: ZEMIN_OPAKLIGI_ENCOK,
             kopru_etkin: false,
+            yazma_satiri: false,
+            secince_kopyala: true,
+            uygulama_sekmesi: UygulamaSekmesi::OneGecir,
+            tepsi_simgesi: true,
+            kapatinca_tepsiye: false,
             ozel_kabuklar: Vec::new(),
             kisayollar: KisayolAyarlari::default(),
         }
@@ -178,6 +205,15 @@ impl Ayarlar {
         let metin = toml::to_string_pretty(self).map_err(|e| AyarHatasi::Toml(e.to_string()))?;
         atomik_yaz(yol, metin.as_bytes())?;
         Ok(())
+    }
+
+    /// Yalnız yazma satırı tercihini diske işler; Ayarlar penceresindeki kaydedilmemiş öteki
+    /// değişiklikleri yazmaz, okunamayan dosyayı ezmez.
+    pub fn yazma_satirini_kaydet(acik: bool) -> Result<(), AyarHatasi> {
+        let yol = Self::dosya_yolu().ok_or(AyarHatasi::DizinYok)?;
+        let mut kayitli = Self::yukle_yoldan(&yol)?;
+        kayitli.yazma_satiri = acik;
+        kayitli.kaydet_yola(&yol)
     }
 
     pub fn sinirlari_duzelt(&mut self) {
@@ -512,6 +548,25 @@ mod sinama {
         let metin = toml::to_string_pretty(&acik).expect("köprü ayarı yazılmalı");
         let geri: Ayarlar = toml::from_str(&metin).expect("köprü ayarı okunmalı");
         assert!(geri.kopru_etkin);
+    }
+
+    #[test]
+    fn yazma_ve_tepsi_ayarlari_eski_dosyada_varsayilan_kalir_ve_gidip_gelir() {
+        let eski: Ayarlar = toml::from_str("yazi_tipi = 'Cascadia Mono'").unwrap();
+        assert!(!eski.yazma_satiri && eski.secince_kopyala);
+        assert!(eski.tepsi_simgesi && !eski.kapatinca_tepsiye);
+        assert_eq!(eski.uygulama_sekmesi, UygulamaSekmesi::OneGecir);
+
+        let secili = Ayarlar {
+            yazma_satiri: true,
+            secince_kopyala: false,
+            uygulama_sekmesi: UygulamaSekmesi::Gizli,
+            kapatinca_tepsiye: true,
+            ..Default::default()
+        };
+        let metin = toml::to_string_pretty(&secili).unwrap();
+        assert!(metin.contains("uygulama_sekmesi = \"gizli\""));
+        assert_eq!(toml::from_str::<Ayarlar>(&metin).unwrap(), secili);
     }
 
     #[test]
