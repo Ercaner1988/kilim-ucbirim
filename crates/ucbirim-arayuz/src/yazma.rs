@@ -24,8 +24,30 @@ pub(crate) struct YazmaSatiri {
     /// Son çizimde klavye odağı burada mıydı?
     pub(crate) odakta: bool,
     odak_iste: bool,
+    /// Kutu aynı karedeki metni alsın diye sonraki kareye bırakılan gönderme tuşu ve ardı.
+    pub(crate) ertelenen: Vec<Event>,
     /// CLI'nın gösterdiği soluk öneri; taslak boşken ipucu olarak görünür.
     pub(crate) oneri: Option<String>,
+}
+
+pub(crate) fn gonderme_tusu_mu(olay: &Event) -> bool {
+    matches!(
+        olay,
+        Event::Key { key: Key::Enter, pressed: true, modifiers, .. }
+            if modifiers.ctrl && !modifiers.alt
+    )
+}
+
+/// Olay kutudaki metni değiştirebilir mi?
+pub(crate) fn metin_girdisi_mi(olay: &Event) -> bool {
+    matches!(
+        olay,
+        Event::Text(_)
+            | Event::Paste(_)
+            | Event::Cut
+            | Event::Ime(_)
+            | Event::Key { pressed: true, .. }
+    )
 }
 
 impl YazmaSatiri {

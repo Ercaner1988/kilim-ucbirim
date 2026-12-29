@@ -198,7 +198,7 @@ impl UcbirimUygulamasi {
 
     /// Yazma satırındaki metni CLI satırına işler; `enter` ise ardından gönderir.
     pub(crate) fn yazma_gonder(&mut self, ctx: &Context, enter: bool) {
-        let metin = self.yazma.taslak.trim_end().to_owned();
+        let metin = self.yazma.taslak.trim_end_matches(['\r', '\n']).to_owned();
         let Some(bolme) = self.etkin_bolme() else {
             return;
         };
@@ -207,6 +207,14 @@ impl UcbirimUygulamasi {
         }
         let id = bolme.id;
         let koseli = bolme.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        if !enter && !koseli && metin.contains(['\r', '\n']) {
+            // Köşeli yapıştırma yoksa kabuk her satır sonunu Enter sayar ve satırları çalıştırır.
+            self.bildir(self.ayar.arayuz_dili.metin(
+                "Bu kabuk çok satırlı metni göndermeden alamıyor",
+                "This shell cannot take several lines without running them",
+            ));
+            return;
+        }
         self.pty_yapistir(&metin);
         self.yazma.taslak.clear();
         self.yazma.oneri = None;
@@ -370,6 +378,65 @@ mod sinama {
         let metin = bekle(&mut app, &ctx, |m| m.contains("echo BEKLE"));
         assert!(metin.contains("echo BEKLE"), "{metin}");
         assert!(!metin.lines().any(|s| s.trim() == "BEKLE"), "{metin}");
+    }
+
+    #[test]
+    fn cok_satirli_ekleme_cmdde_calistirilmaz_taslak_kalir() {
+        let ctx = Context::default();
+        let mut app = cmd_uygulamasi(&ctx);
+        app.ayar.yazma_satiri = true;
+        bekle(&mut app, &ctx, |m| m.contains('>'));
+        app.yazma.taslak = "echo BIR\necho IKI".into();
+        app.yazma_gonder(&ctx, false);
+        assert_eq!(app.yazma.taslak, "echo BIR\necho IKI");
+        assert!(app.bildirim.is_some());
+
+        // Tek satır eklenir; sondaki boşluk korunur, arkasına yazılan bitişmez.
+        app.yazma.taslak = "echo A \n".into();
+        app.yazma_gonder(&ctx, false);
+        app.etkin_bolme().unwrap().yazi_gonder(&b"B"[..]);
+        let metin = bekle(&mut app, &ctx, |m| m.contains("echo A B"));
+        assert!(metin.contains("echo A B"), "{metin}");
+        assert!(!metin.contains("BIR"), "{metin}");
+    }
+
+    #[test]
+    fn gondermeden_once_ayni_karedeki_yapistirma_kutuya_girer() {
+        let ctx = Context::default();
+        let mut app = cmd_uygulamasi(&ctx);
+        app.ayar.yazma_satiri = true;
+        bekle(&mut app, &ctx, |m| m.contains('>'));
+        let cizerek = |app: &mut UcbirimUygulamasi, events: Vec<Event>| {
+            let girdi = RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(girdi, |ui| {
+                app.klavye_ve_pano_isle(ui.ctx());
+                let palet = TasarimPaleti::baglamdan(ui.ctx());
+                app.yazma.ciz(ui, &palet, app.ayar.arayuz_dili);
+            })
+            .textures_delta
+            .clear();
+        };
+        app.yazma.odaklan();
+        cizerek(&mut app, vec![]);
+        cizerek(&mut app, vec![]);
+        assert!(app.yazma.odakta);
+
+        app.yazma.taslak = "echo ".into();
+        cizerek(
+            &mut app,
+            vec![
+                Event::Paste("YENI".into()),
+                bas(Key::Enter, Modifiers::CTRL),
+            ],
+        );
+        assert!(app.yazma.taslak.contains("YENI"), "{}", app.yazma.taslak);
+        cizerek(&mut app, vec![]);
+        assert!(app.yazma.taslak.is_empty(), "{}", app.yazma.taslak);
+        let metin = bekle(&mut app, &ctx, |m| m.contains("YENI"));
+        assert!(metin.contains("YENI"), "{metin}");
     }
 
     #[test]

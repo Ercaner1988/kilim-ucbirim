@@ -35,7 +35,7 @@ use ucbirim_tuval::{
     BolmeDugumu, BolmeYonu, ImlecDurumu, TuvalEylemi, bolme_agacini_ciz, dugumu_bol, dugumu_kapat,
     olaylari_vt_yap, yazilari_kur,
 };
-use yazma::{YazmaEylemi, YazmaSatiri};
+use yazma::{YazmaEylemi, YazmaSatiri, gonderme_tusu_mu, metin_girdisi_mi};
 
 pub const TEMA_ADI: &str = "kilim-ucbirim";
 
@@ -682,6 +682,8 @@ impl UcbirimUygulamasi {
     }
 
     fn klavye_ve_pano_isle(&mut self, ctx: &Context) {
+        // Odak bu arada değiştiyse ertelenen gönderme düşer; taslak yerinde kalır.
+        let ertelenen = std::mem::take(&mut self.yazma.ertelenen);
         let modal_acik = self.modal_acik_mi();
 
         // Pencere kapanınca metin kutusunun klavye odağı kalmasın; aksi hâlde
@@ -700,7 +702,7 @@ impl UcbirimUygulamasi {
 
         let kisayollar = self.ayar.kisayollar.eslesmeler();
         if self.ayar.yazma_satiri && self.yazma.odakta {
-            self.yazma_klavyesini_isle(ctx, &kisayollar);
+            self.yazma_klavyesini_isle(ctx, &kisayollar, ertelenen);
             return;
         }
 
@@ -754,9 +756,22 @@ impl UcbirimUygulamasi {
 
     /// Odak yazma satırındayken: uygulama kısayolları çalışır, gerisi metin kutusuna kalır,
     /// uçbirime hiçbir tuş gitmez.
-    fn yazma_klavyesini_isle(&mut self, ctx: &Context, kisayollar: &[(Eylem, TusBirlesimi)]) {
+    fn yazma_klavyesini_isle(
+        &mut self,
+        ctx: &Context,
+        kisayollar: &[(Eylem, TusBirlesimi)],
+        ertelenen: Vec<Event>,
+    ) {
         let mut kutuya = Vec::new();
-        for olay in ctx.input_mut(|i| std::mem::take(&mut i.events)) {
+        let yeni = ctx.input_mut(|i| std::mem::take(&mut i.events));
+        let mut olaylar = ertelenen.into_iter().chain(yeni);
+        while let Some(olay) = olaylar.next() {
+            // Kutu önceki girdiyi bu karenin çiziminde alır; gönderme ondan sonraya kalır.
+            if gonderme_tusu_mu(&olay) && kutuya.iter().any(metin_girdisi_mi) {
+                self.yazma.ertelenen = std::iter::once(olay).chain(olaylar).collect();
+                ctx.request_repaint();
+                break;
+            }
             match klavye_girdisi(olay, kisayollar) {
                 KlavyeGirdisi::Eylem(eylem) => self.eylemi_calistir(ctx, eylem),
                 KlavyeGirdisi::Yoksay => {}

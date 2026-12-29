@@ -48,6 +48,16 @@ fn soluk_mu(hucreler: &[&Cell]) -> bool {
         .all(|h| h.c.is_whitespace() || h.flags.contains(Flags::DIM))
 }
 
+/// Uçbirim satırı kelimenin ortasından mı kırdı? CLI'nın kendi satır sonunda bayrak yoktur.
+fn kelime_suruyor_mu<T: EventListener>(term: &Term<T>, satir: usize) -> bool {
+    let izgara = term.grid();
+    let son = &izgara[Line(satir as i32 - 1)][Column(term.columns() - 1)];
+    let ilk = &izgara[Line(satir as i32)][Column(0)];
+    son.flags.contains(Flags::WRAPLINE)
+        && (son.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) || !son.c.is_whitespace())
+        && !ilk.c.is_whitespace()
+}
+
 fn metin(hucreler: &[&Cell]) -> String {
     hucreler.iter().map(|h| h.c).collect()
 }
@@ -60,8 +70,9 @@ pub fn soluk_oneri<T: EventListener>(term: &Term<T>) -> Option<String> {
         .map(|s| (s, satiri_oku(term, s)))
         .find(|(_, s)| s.istem)?;
     let (ilk, kalan) = istem.hucreler.split_first()?;
-    let imlecli = ilk.flags.contains(Flags::INVERSE);
-    if !(imlecli || ilk.flags.contains(Flags::DIM)) || kalan.is_empty() || !soluk_mu(kalan) {
+    // Tek başına ters video karakter öneri değil, kullanıcının yazdığının üstündeki imleçtir.
+    let imlecli = ilk.flags.contains(Flags::INVERSE) && !kalan.is_empty();
+    if !(imlecli || ilk.flags.contains(Flags::DIM)) || !soluk_mu(kalan) {
         return None;
     }
     let mut oneri = metin(&istem.hucreler);
@@ -75,7 +86,9 @@ pub fn soluk_oneri<T: EventListener>(term: &Term<T>) -> Option<String> {
         if devam.hucreler.is_empty() || cizgi || !soluk_mu(&devam.hucreler) {
             break;
         }
-        oneri.push(' ');
+        if !kelime_suruyor_mu(term, s) {
+            oneri.push(' ');
+        }
         oneri.push_str(&metin(&devam.hucreler));
     }
     let oneri = oneri.replace('\u{a0}', " ").trim().to_owned();
@@ -125,6 +138,17 @@ mod sinama {
         let vt =
             format!("❯ \x1b[2mbirinci parça\x1b[22m\r\n  \x1b[2mikinci parça\x1b[22m\r\n{CIZGI}");
         assert_eq!(oku(&vt).as_deref(), Some("birinci parça ikinci parça"));
+    }
+
+    #[test]
+    fn tek_harfli_ve_ucbirimin_kirdigi_oneri_bozulmaz() {
+        assert_eq!(oku("❯ \x1b[2my\x1b[22m").as_deref(), Some("y"));
+        assert_eq!(oku("❯ \x1b[7my\x1b[27m"), None);
+        let uzun = "a".repeat(39);
+        assert_eq!(oku(&format!("❯ \x1b[2m{uzun}\x1b[22m")), Some(uzun));
+        // Kırılma boşluğa denk gelirse kelimeler bitişmez.
+        let bosluklu = format!("{} bc", "a".repeat(37));
+        assert_eq!(oku(&format!("❯ \x1b[2m{bosluklu}\x1b[22m")), Some(bosluklu));
     }
 
     #[test]
