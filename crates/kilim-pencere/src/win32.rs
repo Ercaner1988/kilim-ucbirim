@@ -51,8 +51,12 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use crate::birakma::dosyalari_birak;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::cell::{Cell, RefCell};
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt as _;
+    use std::path::PathBuf;
     use std::rc::Rc;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
     use windows_sys::Win32::Graphics::Dwm::{
@@ -72,12 +76,15 @@ mod imp {
     };
     use windows_sys::Win32::UI::Shell::{
         ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA,
-        DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
+        DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP,
+        RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
     const SUBCLASS_ID: usize = 0x4B4C_4D50; // "KLMP"
     const MK_LBUTTON: WPARAM = 0x0001;
+    /// `WM_DROPFILES` içeriğini süreçler arasında taşıyan, başlıklarda adı olmayan mesaj.
+    const WM_COPYGLOBALDATA: u32 = 0x0049;
 
     struct Durum {
         ctx: Context,
@@ -124,6 +131,12 @@ mod imp {
                     cyBottomHeight: 0,
                 };
                 let _ = DwmExtendFrameIntoClientArea(hwnd, &kenar);
+
+                // Yönetici penceresi, normal yetkili Gezgin'in bıraktığı dosyayı ancak böyle alır.
+                for mesaj in [WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA] {
+                    ChangeWindowMessageFilterEx(hwnd, mesaj, MSGFLT_ALLOW, std::ptr::null_mut());
+                }
+                DragAcceptFiles(hwnd, 1);
             }
 
             let durum = Rc::new(Durum {
@@ -236,6 +249,23 @@ mod imp {
                     return carpisma_testi(&durum, hwnd, nokta) as LRESULT;
                 }
                 WM_ERASEBKGND => return 1,
+                WM_DROPFILES => {
+                    let hdrop = wparam as HDROP;
+                    let mut nokta = POINT { x: 0, y: 0 };
+                    DragQueryPoint(hdrop, &mut nokta);
+                    let adet = DragQueryFileW(hdrop, u32::MAX, std::ptr::null_mut(), 0);
+                    let mut yollar = Vec::new();
+                    for i in 0..adet {
+                        let uzunluk = DragQueryFileW(hdrop, i, std::ptr::null_mut(), 0);
+                        let mut tampon = vec![0u16; uzunluk as usize + 1];
+                        let yazilan =
+                            DragQueryFileW(hdrop, i, tampon.as_mut_ptr(), uzunluk + 1) as usize;
+                        yollar.push(PathBuf::from(OsString::from_wide(&tampon[..yazilan])));
+                    }
+                    DragFinish(hdrop);
+                    dosyalari_birak(&durum.ctx, yollar, (nokta.x, nokta.y));
+                    return 0;
+                }
                 WM_NCMOUSEMOVE => {
                     let tus = nc_baslik_tusu(&durum, hwnd, wparam, lparam);
                     if !matches!(durum.tus_durumu.get(), BaslikTusuDurumu::Basili { .. }) {

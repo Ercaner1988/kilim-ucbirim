@@ -6,6 +6,7 @@ license.workspace = true
 description = "Sekmeli ve bölünmüş Kilim uçbirim arayüzü: sekme çubuğu, kabuk menüsü, yapıştırma onayı, buyruk paleti ve ayarlar"
 
 [dependencies]
+arboard = { version = "3.7", default-features = false }
 egui.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 kilim-pencere = { path = "../kilim-pencere" }

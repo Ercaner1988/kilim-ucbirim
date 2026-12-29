@@ -12,7 +12,7 @@ mod yazma;
 use egui::{Context, Event, Frame, Key, RichText, TextEdit, Ui, ViewportCommand, Window, vec2};
 use kilim_pencere::{
     KapatmaKarari, KilimUygulama, PencereDenetimi, TasarimPaleti, Tepsi, TepsiOlayi,
-    bagdastirici_ozeti,
+    bagdastirici_ozeti, birakilanlari_al,
 };
 use kilim_tema::{Rol, RolVer, TemaTercihi, Varyant};
 use klavye::{KlavyeGirdisi, kisayol_harflerini_at, klavye_girdisi};
@@ -506,8 +506,12 @@ impl UcbirimUygulamasi {
             }
             Eylem::GizliSekmeleriGoster => self.gizlileri_goster(),
             Eylem::Yapistir => {
-                // `ViewportCommand::RequestPaste` `egui` içinden `Event::Paste` üretir.
-                ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+                if let Some(yollar) = self.panodaki_dosyalar() {
+                    self.pty_yapistir(&yollar);
+                } else {
+                    // `ViewportCommand::RequestPaste` `egui` içinden `Event::Paste` üretir.
+                    ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+                }
             }
             Eylem::BuyrukPaleti => {
                 self.palet_acik = !self.palet_acik;
@@ -738,6 +742,9 @@ impl UcbirimUygulamasi {
                 break;
             }
             match klavye_girdisi(olay, kisayollar) {
+                KlavyeGirdisi::Eylem(Eylem::Yapistir) => {
+                    kutuya.extend(self.kutuya_yapistir(ctx));
+                }
                 KlavyeGirdisi::Eylem(eylem) => self.eylemi_calistir(ctx, eylem),
                 KlavyeGirdisi::Yoksay => {}
                 KlavyeGirdisi::Yapistir(metin) => kutuya.push(Event::Paste(metin)),
@@ -748,6 +755,7 @@ impl UcbirimUygulamasi {
                 }
                 KlavyeGirdisi::Terminal(olay) => match self.yazma.olay(olay) {
                     Ok(olay) => kutuya.push(olay),
+                    Err(Some(YazmaEylemi::PanoIste)) => kutuya.extend(self.kutuya_yapistir(ctx)),
                     Err(Some(eylem)) => self.yazma_eylemini_uygula(ctx, eylem),
                     Err(None) => {}
                 },
@@ -1176,6 +1184,7 @@ impl KilimUygulama for UcbirimUygulamasi {
         let ctx = ui.ctx().clone();
         self.arka_plan_isleri(&ctx);
         self.klavye_ve_pano_isle(&ctx);
+        self.birakilan_dosyalari_isle(&ctx);
 
         let palet = TasarimPaleti::baglamdan(&ctx);
         let mut tuval_eylemi = None;
@@ -1191,6 +1200,7 @@ impl KilimUygulama for UcbirimUygulamasi {
         } else {
             self.yazma.odakta = false;
             self.yazma.yukseklik = 0.0;
+            self.yazma.alan = None;
         }
 
         if let Some(sekme) = self.sekmeler.get_mut(self.etkin_sekme)
