@@ -1,6 +1,8 @@
 //! `ucbirim-arayuz`: Sekmeli, bölünmüş ve Kilim temalı uçbirim uygulaması.
 
+mod claude_oturumu;
 mod devralma;
+mod geri_ac;
 mod klavye;
 pub mod kopru;
 mod pano_gorseli;
@@ -182,10 +184,18 @@ pub struct UcbirimUygulamasi {
     tepsi_denendi: bool,
     /// Tepsiden "Çık" seçildi: kapatma tepsiye gizlemeye dönüşmesin.
     cikis_istendi: bool,
+    hafiza: geri_ac::SekmeHafizasi,
 }
 
 impl UcbirimUygulamasi {
+    /// Sekmeleri ne geri açan ne kaydeden pencere; bkz. [`Self::hatirlayan`].
     pub fn yeni(cc: &kilim_pencere::eframe::CreationContext<'_>) -> Self {
+        let mut app = Self::kur(cc);
+        app.ilk_sekmeler(&cc.egui_ctx);
+        app
+    }
+
+    fn kur(cc: &kilim_pencere::eframe::CreationContext<'_>) -> Self {
         let varsayilan_tercih = TemaTercihi::varsayilan(Varyant::CamGobegiAltin);
         let tercih = TemaTercihi::yukle(TEMA_ADI, varsayilan_tercih);
         let mut ayar = Ayarlar::yukle();
@@ -198,7 +208,8 @@ impl UcbirimUygulamasi {
             kurulu_kabuklari_algila(&ayar.ozel_kabuklar, ayar.varsayilan_kabuk.as_deref());
         let gpu_ozet = bagdastirici_ozeti(cc.wgpu_render_state.as_ref());
 
-        let mut app = Self {
+        devralma::uyandirici_kur(&cc.egui_ctx);
+        Self {
             tercih,
             ayar,
             profiller,
@@ -235,20 +246,19 @@ impl UcbirimUygulamasi {
             tepsi_dili: None,
             tepsi_denendi: false,
             cikis_istendi: false,
-        };
+            hafiza: Default::default(),
+        }
+    }
 
-        devralma::uyandirici_kur(&cc.egui_ctx);
+    fn ilk_sekmeler(&mut self, ctx: &Context) {
         if devralma::gomulu_baslatildi() {
             // COM devri için açıldı: varsayılan kabuk yerine gelen konsolu bekle.
-            app.devralma_bekleme = Some(std::time::Instant::now() + devralma::ILK_DEVRALMA_BEKLEME);
+            self.devralma_bekleme =
+                Some(std::time::Instant::now() + devralma::ILK_DEVRALMA_BEKLEME);
         } else {
             // `kilim-ucbirim --dizin <yol>` (Gezgin'de "Kilim'de aç") ayardaki dizinden önce gelir.
-            let bas_dizin =
-                komut_satiri_dizini().unwrap_or_else(|| app.ayar.etkin_baslangic_dizini());
-            let varsayilan = app.varsayilan_profil();
-            app.yeni_sekme_ac(&cc.egui_ctx, varsayilan, bas_dizin);
+            self.acilis_sekmeleri(ctx, komut_satiri_dizini());
         }
-        app
     }
 
     fn sonraki_kimlik(&mut self) -> u64 {
@@ -307,11 +317,13 @@ impl UcbirimUygulamasi {
     }
 
     fn sekme_ekle(&mut self, oturum: BolmeOturumu, profil: KabukProfili, yer: SekmeYeri) {
+        self.hafiza.cikisla_bosaldi = false;
         let bolme_id = oturum.id;
         let sekme_id = self.sonraki_kimlik();
         let sekme = Sekme {
             id: sekme_id,
             ozel_ad: None,
+            gecici_ad: None,
             kok: Some(BolmeDugumu::yaprak(oturum)),
             odakli_bolme: bolme_id,
             baslangic_kabugu: profil,
@@ -420,9 +432,11 @@ impl UcbirimUygulamasi {
                 kapanacak.push(i);
             }
         }
+        let kapandi = !kapanacak.is_empty();
         for i in kapanacak.into_iter().rev() {
             self.sekme_kapat(i);
         }
+        self.hafiza.cikisla_bosaldi |= kapandi && self.sekmeler.is_empty();
         self.gizli_sekmeler
             .retain(|s| !s.kok.as_ref().is_some_and(BolmeDugumu::cikti_mi_hepsi));
         if !self.devralma_bekleniyor() {
@@ -1337,12 +1351,14 @@ impl KilimUygulama for UcbirimUygulamasi {
             }
             if !self.gizli_sekmeler.is_empty() {
                 // Uygulamaların gizli konsolları pencereyle birlikte ölmesin; onlar bitince çıkılır.
+                self.gorunen_sekmeleri_beklet();
                 for i in (0..self.sekmeler.len()).rev() {
                     self.sekme_kapat(i);
                 }
                 return KapatmaKarari::TepsiyeGizle;
             }
         }
+        self.sekmeleri_son_kaydet();
         self.tum_sekmeleri_kapat();
         KapatmaKarari::Kapat
     }

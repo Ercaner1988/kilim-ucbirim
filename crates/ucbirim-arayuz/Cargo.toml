@@ -13,6 +13,9 @@ kilim-pencere = { path = "../kilim-pencere" }
 kilim-tema.workspace = true
 parking_lot = "0.12"
 rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 ucbirim-ayar = { path = "../ucbirim-ayar" }
 ucbirim-cekirdek = { path = "../ucbirim-cekirdek" }
 ucbirim-devralma = { path = "../ucbirim-devralma" }

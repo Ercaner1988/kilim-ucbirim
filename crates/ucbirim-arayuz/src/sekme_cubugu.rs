@@ -13,6 +13,8 @@ use ucbirim_tuval::BolmeDugumu;
 pub struct Sekme {
     pub id: u64,
     pub ozel_ad: Option<String>,
+    /// Geri açılan Claude oturumu sürdürülene dek gösterilen son başlık.
+    pub gecici_ad: Option<String>,
     pub kok: Option<BolmeDugumu>,
     pub odakli_bolme: u64,
     pub baslangic_kabugu: KabukProfili,
@@ -25,6 +27,9 @@ impl Sekme {
             if !t.is_empty() {
                 return t.to_string();
             }
+        }
+        if let Some(ad) = &self.gecici_ad {
+            return ad.clone();
         }
         if let Some(kok) = &self.kok
             && let Some(bolme) = kok.bul(self.odakli_bolme)

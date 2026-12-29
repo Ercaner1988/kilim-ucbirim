@@ -3,9 +3,11 @@
 
 pub mod kisayol;
 pub mod profil;
+mod sekmeler;
 
 pub use kisayol::{Eylem, KisayolAyarlari, TusBirlesimi};
 pub use profil::OzelKabuk;
+pub use sekmeler::{KayitliBolme, KayitliDugum, KayitliPencere, KayitliSekme, SekmeDeposu};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use std::path::{Path, PathBuf};
@@ -134,6 +136,8 @@ pub struct Ayarlar {
     pub kapatinca_tepsiye: bool,
     /// Sonraki açılışlar yeni pencere yerine açık pencerede sekme mi açsın? Yalnız Windows.
     pub tek_pencere: bool,
+    /// Kapanan pencerenin sekmeleri ve Claude Code oturumları sonraki açılışta geri gelsin mi?
+    pub sekmeleri_geri_ac: bool,
     pub ozel_kabuklar: Vec<OzelKabuk>,
     pub kisayollar: KisayolAyarlari,
 }
@@ -164,6 +168,7 @@ impl Default for Ayarlar {
             tepsi_simgesi: true,
             kapatinca_tepsiye: false,
             tek_pencere: true,
+            sekmeleri_geri_ac: true,
             ozel_kabuklar: Vec::new(),
             kisayollar: KisayolAyarlari::default(),
         }

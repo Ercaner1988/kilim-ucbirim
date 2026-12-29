@@ -88,6 +88,10 @@ impl UcbirimUygulamasi {
             return;
         }
         for dizin in istekler {
+            if self.bekleyen_kayit_var() {
+                self.acilis_sekmeleri(ctx, dizin);
+                continue;
+            }
             let profil = self.varsayilan_profil();
             let dizin = dizin.unwrap_or_else(|| self.ayar.etkin_baslangic_dizini());
             self.yeni_sekme_ac(ctx, profil, dizin);

@@ -43,8 +43,7 @@ impl UcbirimUygulamasi {
     /// Pencereyi tepsiden ya da simge durumundan öne getirir; gösterecek sekme yoksa açar.
     pub(crate) fn pencereyi_goster(&mut self, ctx: &Context) {
         if self.sekmeler.is_empty() {
-            let (profil, dizin) = (self.varsayilan_profil(), self.etkin_dizin());
-            self.yeni_sekme_ac(ctx, profil, dizin);
+            self.acilis_sekmeleri(ctx, None);
         }
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -121,6 +120,7 @@ impl UcbirimUygulamasi {
             }
             TepsiOlayi::Oge(4) => {
                 self.cikis_istendi = true;
+                self.sekmeleri_son_kaydet();
                 self.tum_sekmeleri_kapat();
                 ctx.send_viewport_cmd(ViewportCommand::Close);
                 ctx.request_repaint();
@@ -335,6 +335,8 @@ impl UcbirimUygulamasi {
         self.cikan_sekmeleri_temizle(ctx);
         self.kopru_durumunu_esitle();
         self.bekleyen_enteri_gonder(ctx);
+        self.uyuyan_claudelari_surdur(ctx);
+        self.sekmeleri_ara_kaydet();
     }
 }
 

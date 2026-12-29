@@ -202,6 +202,7 @@ const BAGLANMA_SURESI: std::ops::Range<Duration> =
 /// Tek bir uçbirim bölmesinin ConPTY + `alacritty_terminal` oturumu.
 pub struct BolmeOturumu {
     acilis: Instant,
+    kabuk_pid: Option<u32>,
     pub id: u64,
     pub profil: KabukProfili,
     pub term: Arc<FairMutex<Term<UcbirimVekili>>>,
@@ -242,7 +243,14 @@ impl BolmeOturumu {
         };
 
         let pty = tty::new(&secenekler, boyut, id)?;
-        Self::hazir_pty(id, profil, baslangic_dizini, boyut, gecmis_satiri, ctx, pty)
+        #[cfg(windows)]
+        let kabuk_pid = pty.child_watcher().pid().map(std::num::NonZeroU32::get);
+        #[cfg(not(windows))]
+        let kabuk_pid = Some(pty.child().id());
+        let mut oturum =
+            Self::hazir_pty(id, profil, baslangic_dizini, boyut, gecmis_satiri, ctx, pty)?;
+        oturum.kabuk_pid = kabuk_pid;
+        Ok(oturum)
     }
 
     /// Hazır bir PTY ile oturum kurar (ör. Windows varsayılan uçbirim devrinden gelen konsol).
@@ -292,6 +300,7 @@ impl BolmeOturumu {
 
         Ok(Self {
             acilis: Instant::now(),
+            kabuk_pid: None,
             id,
             profil,
             term,
@@ -301,6 +310,11 @@ impl BolmeOturumu {
             is_parcacigi: Some(is_parcacigi),
             son_pencere_boyutu: boyut,
         })
+    }
+
+    /// Bu oturumun başlattığı kabuğun süreç numarası; hazır PTY'de `None`.
+    pub fn kabuk_pid(&self) -> Option<u32> {
+        self.kabuk_pid
     }
 
     pub fn kabuk_turu(&self) -> KabukTuru {
