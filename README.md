@@ -91,6 +91,10 @@ yazdığı `'` işaretine takılmaz. Aynı düzende `+` Shift+4'te olduğundan `
 kabuğu açar; yazı sayısal takımdaki `Ctrl++` ile, Buyruk Paleti'nden ya da `yazi_buyut` alanına
 verilen başka bir kısayolla büyütülür.
 
+`Ctrl+Shift+Enter` çok satırlı metni köşeli yapıştırmayı açan programlara (Claude Code, Git Bash)
+ve `PS C:\…>` istemindeki PowerShell'e çalıştırmadan ekler. CMD'de ve istemi tanınmayan
+kabuklarda yalnız tek satır eklenir; çok satırlı metin kutuda kalır.
+
 Varsayılan eşlemeler kabuğun `Ctrl+C`, `Ctrl+D`, `Ctrl+R` ve `Ctrl+L` gibi tuşlarını korur.
 `ucbirim.toml` içindeki `[kisayollar]` bölümü şu alanları değiştirir: `sonraki_sekme`,
 `onceki_sekme`, `yeni_sekme`, `sekme_kapat`, `kopyala`, `yapistir`, `secimden_yapistir`,

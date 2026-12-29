@@ -30,7 +30,8 @@ use ucbirim_cekirdek::alacritty_terminal::term::TermMode;
 use ucbirim_cekirdek::alacritty_terminal::term::search::Match;
 use ucbirim_cekirdek::{
     BolmeOturumu, KabukProfili, YapistirmaAnalizi, koseli_yapistirma_metni,
-    kurulu_kabuklari_algila, pencere_boyutu, soluk_oneri, yapistirma_analiz_et, yolu_alintila,
+    kurulu_kabuklari_algila, pencere_boyutu, powershell_ekleme_metni, powershell_isteminde_mi,
+    soluk_oneri, yapistirma_analiz_et, yolu_alintila,
 };
 use ucbirim_tuval::{
     BolmeDugumu, BolmeYonu, ImlecDurumu, TuvalEylemi, bolme_agacini_ciz, dugumu_bol, dugumu_kapat,
