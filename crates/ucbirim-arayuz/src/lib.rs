@@ -1225,6 +1225,7 @@ impl KilimUygulama for UcbirimUygulamasi {
             }
         } else {
             self.yazma.odakta = false;
+            self.yazma.yukseklik = 0.0;
         }
 
         if let Some(sekme) = self.sekmeler.get_mut(self.etkin_sekme)

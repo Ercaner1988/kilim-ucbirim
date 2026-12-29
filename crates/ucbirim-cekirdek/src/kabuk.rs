@@ -348,6 +348,21 @@ fn vs_kurulum_yolu() -> Option<PathBuf> {
     }
 }
 
+/// Başlangıç dizinini Kilim verir (`--dizin`, yer imi, ayar); PowerShell'in kendi
+/// `-WorkingDirectory` değişkeni onu ezer ve yol çubuğu yanlış dizini gösterir.
+fn dizin_degiskenini_at(argumanlar: Vec<String>) -> Vec<String> {
+    let mut kalan = Vec::with_capacity(argumanlar.len());
+    let mut sira = argumanlar.into_iter();
+    while let Some(a) = sira.next() {
+        if a.eq_ignore_ascii_case("-WorkingDirectory") || a.eq_ignore_ascii_case("-wd") {
+            sira.next();
+        } else {
+            kalan.push(a);
+        }
+    }
+    kalan
+}
+
 fn alacritty_kabugu_oku() -> Option<KabukProfili> {
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from)?;
     let yol = appdata.join("alacritty").join("alacritty.toml");
@@ -379,7 +394,7 @@ fn alacritty_kabugu_oku() -> Option<KabukProfili> {
         id: "alacritty".into(),
         ad,
         program,
-        argumanlar,
+        argumanlar: dizin_degiskenini_at(argumanlar),
         baslangic_dizini: None,
         tur: KabukTuru::Ozel,
         varsayilan_mi: false,
@@ -397,6 +412,21 @@ mod sinama {
             .collect();
         let baytlar: Vec<u8> = ham.into_iter().flat_map(u16::to_le_bytes).collect();
         assert_eq!(wsl_cikti_coz(&baytlar), vec!["Ubuntu", "Debian"]);
+    }
+
+    #[test]
+    fn alacritty_dizin_degiskeni_atilir_otekiler_kalir() {
+        let a = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            dizin_degiskenini_at(a(&[
+                "-NoLogo",
+                "-workingdirectory",
+                r"C:\Users\x",
+                "-NoExit"
+            ])),
+            a(&["-NoLogo", "-NoExit"])
+        );
+        assert!(dizin_degiskenini_at(a(&["-wd", r"C:\"])).is_empty());
     }
 
     #[test]

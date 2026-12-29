@@ -152,7 +152,10 @@ impl UcbirimUygulamasi {
         ctx.request_repaint_after(kalan);
         egui::Area::new(egui::Id::unique("ucbirim-bildirim"))
             .order(egui::Order::Tooltip)
-            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -56.0))
+            .anchor(
+                egui::Align2::CENTER_BOTTOM,
+                vec2(0.0, -56.0 - self.yazma.yukseklik),
+            )
             .interactable(false)
             .show(ctx, |ui| {
                 Frame::NONE
@@ -161,7 +164,8 @@ impl UcbirimUygulamasi {
                     .corner_radius(6)
                     .inner_margin(egui::Margin::symmetric(12, 6))
                     .show(ui, |ui| {
-                        ui.label(RichText::new(metin).size(12.5).color(palet.murekkep));
+                        let yazi = RichText::new(metin).size(12.5).color(palet.murekkep);
+                        ui.add(egui::Label::new(yazi).extend());
                     });
             });
     }

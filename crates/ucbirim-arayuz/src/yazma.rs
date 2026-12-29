@@ -24,6 +24,8 @@ pub(crate) struct YazmaSatiri {
     /// Son çizimde klavye odağı burada mıydı?
     pub(crate) odakta: bool,
     odak_iste: bool,
+    /// Son çizimdeki panel yüksekliği; bildirim bunun üstünde durur.
+    pub(crate) yukseklik: f32,
     /// Kutu aynı karedeki metni alsın diye sonraki kareye bırakılan gönderme tuşu ve ardı.
     pub(crate) ertelenen: Vec<Event>,
     /// CLI'nın gösterdiği soluk öneri; taslak boşken ipucu olarak görünür.
@@ -107,7 +109,7 @@ impl YazmaSatiri {
         dil: ArayuzDili,
     ) -> Option<YazmaEylemi> {
         let mut eylem = None;
-        Panel::bottom("ucbirim-yazma-paneli")
+        let panel = Panel::bottom("ucbirim-yazma-paneli")
             .show_separator_line(false)
             .frame(
                 Frame::NONE
@@ -160,6 +162,7 @@ impl YazmaSatiri {
                     }
                 });
             });
+        self.yukseklik = panel.response.rect.height();
         eylem
     }
 }
