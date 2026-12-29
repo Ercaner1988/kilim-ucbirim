@@ -843,6 +843,15 @@ pub fn ayarlar_penceresi_ciz(
                                 }
                             });
                     });
+                    degisti |= kilim_tema::kutu(
+                        ui,
+                        &mut ayar.sekmeleri_geri_ac,
+                        dil.metin(
+                            "Açılışta önceki sekmeleri ve Claude Code oturumlarını geri aç",
+                            "Reopen previous tabs and Claude Code sessions at startup",
+                        ),
+                    )
+                    .changed();
                     if cfg!(windows) {
                         degisti |= kilim_tema::kutu(
                             ui,

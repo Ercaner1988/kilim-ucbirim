@@ -11,7 +11,8 @@ use ucbirim_devralma::tekil;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ayar = Ayarlar::yukle();
     let gomulu = ucbirim_devralma::gomulu_baslatma_mi(std::env::args_os());
-    let tek_pencere = ayar.tek_pencere && !std::env::args_os().any(|a| a == "--yeni-pencere");
+    let ayri_pencere = std::env::args_os().any(|a| a == "--yeni-pencere");
+    let tek_pencere = ayar.tek_pencere && !ayri_pencere;
     let sekme_iste = || tekil::sekme_iste(komut_satiri_dizini().as_deref());
     if tek_pencere && !gomulu && sekme_iste() {
         return Ok(()); // Açık pencere sekmeyi üstlendi.
@@ -57,6 +58,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(std::sync::Arc::new),
     };
 
-    kilim_pencere::calistir(pencere_ayari, |cc, _| UcbirimUygulamasi::yeni(cc))?;
+    kilim_pencere::calistir(pencere_ayari, move |cc, _| {
+        if ayri_pencere {
+            UcbirimUygulamasi::yeni(cc)
+        } else {
+            UcbirimUygulamasi::hatirlayan(cc)
+        }
+    })?;
     Ok(())
 }
