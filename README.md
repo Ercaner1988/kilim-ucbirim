@@ -86,6 +86,11 @@
 | Yazı boyutu: büyüt / küçült / sıfırla | `Ctrl++` (ya da `Ctrl+=`) / `Ctrl+-` / `Ctrl+0` |
 | Açık pencereyi kapat (yer imleri, arama vb.) | `Esc` |
 
+Rakamlı ve işaretli kısayollar tuşun kendisine bakar: Türkçe Q'da `Ctrl+Shift+2`, Shift+2'nin
+yazdığı `'` işaretine takılmaz. Aynı düzende `+` Shift+4'te olduğundan `Ctrl+Shift+4` dördüncü
+kabuğu açar; yazı sayısal takımdaki `Ctrl++` ile, Buyruk Paleti'nden ya da `yazi_buyut` alanına
+verilen başka bir kısayolla büyütülür.
+
 Varsayılan eşlemeler kabuğun `Ctrl+C`, `Ctrl+D`, `Ctrl+R` ve `Ctrl+L` gibi tuşlarını korur.
 `ucbirim.toml` içindeki `[kisayollar]` bölümü şu alanları değiştirir: `sonraki_sekme`,
 `onceki_sekme`, `yeni_sekme`, `sekme_kapat`, `kopyala`, `yapistir`, `secimden_yapistir`,

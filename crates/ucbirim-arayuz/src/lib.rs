@@ -1,6 +1,7 @@
 //! `ucbirim-arayuz`: Sekmeli, bölünmüş ve Kilim temalı uçbirim uygulaması.
 
 mod devralma;
+mod klavye;
 pub mod kopru;
 mod pano_gorseli;
 mod pencere_durumu;
@@ -14,6 +15,7 @@ use kilim_pencere::{
     bagdastirici_ozeti,
 };
 use kilim_tema::{Rol, RolVer, TemaTercihi, Varyant};
+use klavye::{KlavyeGirdisi, kisayol_harflerini_at, klavye_girdisi};
 use kopru::{KopruDurumu, taniticilari_topla};
 use pencereler::{
     PaletSecimi, YapistirmaKarari, YerImiSecimi, ayarlar_penceresi_ciz, buyruk_paleti_ciz,
@@ -22,7 +24,6 @@ use pencereler::{
 };
 use sekme_cubugu::{Sekme, SekmeEylemi, sekme_cubugunu_ciz};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ucbirim_ayar::{ArayuzDili, Ayarlar, DizinYerImleri, Eylem, TusBirlesimi};
 use ucbirim_cekirdek::alacritty_terminal::term::TermMode;
@@ -45,44 +46,6 @@ pub(crate) enum SekmeYeri {
     Onde,
     Arkada,
     Gizli,
-}
-
-enum KlavyeGirdisi {
-    Eylem(Eylem),
-    Yapistir(String),
-    Gorsel(Arc<egui::ColorImage>),
-    Terminal(Event),
-    Yoksay,
-}
-
-fn klavye_girdisi(olay: Event, kisayollar: &[(Eylem, TusBirlesimi)]) -> KlavyeGirdisi {
-    if let Event::Key {
-        key,
-        pressed: true,
-        repeat,
-        modifiers,
-        ..
-    } = &olay
-        && let Some((eylem, _)) = kisayollar.iter().find(|(_, birlesim)| {
-            *key == birlesim.tus
-                && modifiers.ctrl == birlesim.mods.ctrl
-                && modifiers.alt == birlesim.mods.alt
-                && !modifiers.mac_cmd
-                && (modifiers.shift == birlesim.mods.shift
-                    || *key == Key::Plus && !birlesim.mods.shift)
-        })
-    {
-        return if *repeat {
-            KlavyeGirdisi::Yoksay
-        } else {
-            KlavyeGirdisi::Eylem(*eylem)
-        };
-    }
-    match olay {
-        Event::Paste(metin) => KlavyeGirdisi::Yapistir(metin),
-        Event::PasteImage(gorsel) => KlavyeGirdisi::Gorsel(gorsel),
-        _ => KlavyeGirdisi::Terminal(olay),
-    }
 }
 
 #[cfg(all(test, windows))]
@@ -721,7 +684,7 @@ impl UcbirimUygulamasi {
             klavye
         });
         let mut terminal = Vec::new();
-        for olay in olaylar {
+        for olay in kisayol_harflerini_at(olaylar, &kisayollar) {
             match klavye_girdisi(olay, &kisayollar) {
                 KlavyeGirdisi::Terminal(olay) => terminal.push(olay),
                 KlavyeGirdisi::Yoksay => continue,
@@ -764,6 +727,7 @@ impl UcbirimUygulamasi {
     ) {
         let mut kutuya = Vec::new();
         let yeni = ctx.input_mut(|i| std::mem::take(&mut i.events));
+        let yeni = kisayol_harflerini_at(yeni, kisayollar);
         let mut olaylar = ertelenen.into_iter().chain(yeni);
         while let Some(olay) = olaylar.next() {
             // Kutu önceki girdiyi bu karenin çiziminde alır; gönderme ondan sonraya kalır.
