@@ -38,9 +38,21 @@ pub(crate) fn kaydet(gorsel: &ColorImage, dizin: &Path) -> io::Result<PathBuf> {
     PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive)
         .write_image(&baytlar, en as u32, boy as u32, ExtendedColorType::Rgba8)
         .map_err(io::Error::other)?;
-    let yol = dizin.join(format!("{ON_EK}{an}.png"));
+    let yol = bos_ad_ayir(dizin, an)?;
     ucbirim_ayar::atomik_yaz(&yol, &png)?;
     Ok(yol)
+}
+
+/// Boş dosya açarak adı ayırır: aynı milisaniyedeki ikinci görsel ilkinin üstüne yazılmasın.
+fn bos_ad_ayir(dizin: &Path, mut an: u128) -> io::Result<PathBuf> {
+    loop {
+        let yol = dizin.join(format!("{ON_EK}{an}.png"));
+        match std::fs::File::create_new(&yol) {
+            Ok(_) => return Ok(yol),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => an += 1,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Yalnız bu modülün yazdığı adları (`ekran-*.png`) ve yalnız süresi dolanları siler.
@@ -87,6 +99,8 @@ mod sinama {
         assert_eq!(okunan.get_pixel(1, 0).0, [0, 0, 255, 255]);
         assert!(!dizin.join("ekran-1.png").exists());
         assert!(dizin.join("baska.png").exists());
+        let (a, b) = (bos_ad_ayir(&dizin, 7), bos_ad_ayir(&dizin, 7));
+        assert_ne!(a.unwrap(), b.unwrap());
         std::fs::remove_dir_all(&dizin).unwrap();
     }
 }

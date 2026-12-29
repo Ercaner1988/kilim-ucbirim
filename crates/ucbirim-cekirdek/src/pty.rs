@@ -93,6 +93,12 @@ impl UcbirimVekili {
         }
     }
 
+    /// Bayrağı yalnız çizim indirir; çizilmeyen (gizli) sekmenin kapanışı ona takılmasın.
+    fn kapandi(&self) {
+        self.kapatildi.store(true, Ordering::Release);
+        self.ctx.request_repaint();
+    }
+
     fn uyandir(&self) {
         if !self.uyanma_bekliyor.swap(true, Ordering::AcqRel) {
             self.ctx.request_repaint();
@@ -136,12 +142,10 @@ impl EventListener for UcbirimVekili {
             }
             Event::ChildExit(durum) => {
                 *self.cikis_kod.lock() = Some(durum.code());
-                self.kapatildi.store(true, Ordering::Release);
-                self.uyandir();
+                self.kapandi();
             }
             Event::Exit => {
-                self.kapatildi.store(true, Ordering::Release);
-                self.uyandir();
+                self.kapandi();
             }
             _ => {}
         }
