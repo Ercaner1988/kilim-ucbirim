@@ -211,15 +211,20 @@ impl UcbirimUygulamasi {
         }
         let id = bolme.id;
         let koseli = bolme.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
-        if !enter && !koseli && metin.contains(['\r', '\n']) {
-            // Köşeli yapıştırma yoksa kabuk her satır sonunu Enter sayar ve satırları çalıştırır.
+        // Köşeli yapıştırma yoksa kabuk her satır sonunu Enter sayar ve satırları çalıştırır.
+        let calisir = !enter && !koseli && metin.contains(['\r', '\n']);
+        if calisir && powershell_isteminde_mi(&*bolme.term.lock()) {
+            bolme.yazi_gonder(powershell_ekleme_metni(&metin).into_bytes());
+            self.imlec.sifirla();
+        } else if calisir {
             self.bildir(self.ayar.arayuz_dili.metin(
                 "Bu kabuk çok satırlı metni göndermeden alamıyor",
                 "This shell cannot take several lines without running them",
             ));
             return;
+        } else {
+            self.pty_yapistir(&metin);
         }
-        self.pty_yapistir(&metin);
         self.yazma.taslak.clear();
         self.yazma.oneri = None;
         if !enter {
@@ -297,15 +302,19 @@ mod sinama {
     use egui::{Modifiers, RawInput};
 
     fn cmd_uygulamasi(ctx: &Context) -> UcbirimUygulamasi {
+        kabuk_uygulamasi(ctx, "cmd")
+    }
+
+    fn kabuk_uygulamasi(ctx: &Context, id: &str) -> UcbirimUygulamasi {
         let cc = kilim_pencere::eframe::CreationContext::_new_kittest(ctx.clone());
         let mut app = UcbirimUygulamasi::yeni(&cc);
         app.ayar.kisayollar = Default::default();
         app.tum_sekmeleri_kapat();
-        let cmd = kurulu_kabuklari_algila(&[], Some("cmd"))
+        let kabuk = kurulu_kabuklari_algila(&[], Some(id))
             .into_iter()
-            .find(|p| p.id == "cmd")
-            .expect("Windows üzerinde cmd bulunmalı");
-        app.yeni_sekme_ac(ctx, cmd, std::env::temp_dir());
+            .find(|p| p.id == id)
+            .expect("kabuk Windows üzerinde bulunmalı");
+        app.yeni_sekme_ac(ctx, kabuk, std::env::temp_dir());
         app
     }
 
@@ -402,6 +411,27 @@ mod sinama {
         let metin = bekle(&mut app, &ctx, |m| m.contains("echo A B"));
         assert!(metin.contains("echo A B"), "{metin}");
         assert!(!metin.contains("BIR"), "{metin}");
+    }
+
+    #[test]
+    fn cok_satirli_ekleme_powershellde_calistirilmadan_eklenir() {
+        let ctx = Context::default();
+        let mut app = kabuk_uygulamasi(&ctx, "powershell");
+        for _ in 0..3 {
+            if bekle(&mut app, &ctx, |m| m.contains("PS ")).contains("PS ") {
+                break;
+            }
+        }
+        app.yazma.taslak = "echo ('A'+'1')\necho ('A'+'2')".into();
+        app.yazma_gonder(&ctx, false);
+        assert!(app.yazma.taslak.is_empty(), "{}", ekran(&app));
+        let eklendi = bekle(&mut app, &ctx, |m| m.contains(">> echo ('A'+'2')"));
+        assert!(eklendi.contains(">> echo ('A'+'2')"), "{eklendi}");
+        assert!(!eklendi.contains("A1"), "{eklendi}");
+
+        app.etkin_bolme().unwrap().yazi_gonder(&b"\r"[..]);
+        let sonuc = bekle(&mut app, &ctx, |m| m.contains("A2"));
+        assert!(sonuc.contains("A1") && sonuc.contains("A2"), "{sonuc}");
     }
 
     #[test]
