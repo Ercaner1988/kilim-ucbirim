@@ -126,4 +126,5 @@ fn ayarlar_penceresi_icerik_gosterir() {
     let _ = harness.get_by_label("Kilim Görünümü");
     let _ = harness.get_by_label("Zemin rengi:");
     let _ = harness.get_by_label("Yerel komut köprüsünü aç (127.0.0.1)");
+    let _ = harness.get_by_label("Seçilen metni kendiliğinden panoya al");
 }

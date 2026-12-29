@@ -36,6 +36,10 @@ pub enum TuvalEylemi {
     YoluPanoyaAl(PathBuf),
     DizinYerImleriniAc,
     DiziniYerImineEkle(PathBuf),
+    /// Fareyle seçim bitti (sürükleme bırakıldı, çift ya da üçlü tık).
+    SecimBitti,
+    /// Yol çubuğundaki düğme: yazma satırını aç/kapat.
+    YazmaSatiriDegistir,
 }
 
 /// İmleç yanıp sönme durumu (boşta yalnızca 530 ms'de bir uyanır; 60 FPS dönmez).
@@ -358,11 +362,13 @@ fn yaprak_ciz(
     {
         let (pt, taraf) = nokta_coz(pos, gorunum_offset);
         oturum.secimi_baslat(SelectionType::Lines, pt, taraf);
+        *eylem_cikti = Some(TuvalEylemi::SecimBitti);
     } else if cevap.double_clicked()
         && let Some(pos) = cevap.interact_pointer_pos()
     {
         let (pt, taraf) = nokta_coz(pos, gorunum_offset);
         oturum.secimi_baslat(SelectionType::Semantic, pt, taraf);
+        *eylem_cikti = Some(TuvalEylemi::SecimBitti);
     } else if cevap.drag_started_by(egui::PointerButton::Primary)
         && let Some(pos) = cevap.interact_pointer_pos()
     {
@@ -380,6 +386,15 @@ fn yaprak_ciz(
         oturum.secimi_guncelle(pt, taraf);
     } else if cevap.clicked_by(egui::PointerButton::Primary) {
         oturum.secimi_temizle();
+    }
+
+    if cevap.drag_stopped_by(egui::PointerButton::Primary) {
+        // Bırakma, son fare hareketiyle aynı karede gelebilir; seçim bırakılan yere kadar uzasın.
+        if let Some(pos) = cevap.interact_pointer_pos() {
+            let (pt, taraf) = nokta_coz(pos, gorunum_offset);
+            oturum.secimi_guncelle(pt, taraf);
+        }
+        *eylem_cikti = Some(TuvalEylemi::SecimBitti);
     }
 
     // Sağ tık bağlam menüsü
@@ -421,6 +436,7 @@ fn yaprak_ciz(
             oturum,
             eylem_cikti,
             &ayar.kisayollar,
+            ayar.yazma_satiri,
         );
     }
 
@@ -890,6 +906,10 @@ fn baglam_menusu_ciz(
     tiklandi
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
+)]
 fn yol_cubugunu_ciz(
     ui: &mut Ui,
     alan: Rect,
@@ -898,6 +918,7 @@ fn yol_cubugunu_ciz(
     oturum: &BolmeOturumu,
     eylem_cikti: &mut Option<TuvalEylemi>,
     kisayollar: &KisayolAyarlari,
+    yazma_acik: bool,
 ) {
     let dil = ArayuzDili::baglamdan(ui.ctx());
     let mut alt = ui.new_child(egui::UiBuilder::new().max_rect(alan));
@@ -1005,6 +1026,19 @@ fn yol_cubugunu_ciz(
                         .clicked()
                     {
                         *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));
+                    }
+                    if ui
+                        .selectable_label(yazma_acik, dil.metin("Yazma Satırı", "Composer"))
+                        .on_hover_text(kisayollar.ipucu(
+                            dil.metin(
+                                "Alttaki çok satırlı yazma satırını aç ya da kapat",
+                                "Show or hide the multi-line composer below",
+                            ),
+                            Eylem::YazmaSatiri,
+                        ))
+                        .clicked()
+                    {
+                        *eylem_cikti = Some(TuvalEylemi::YazmaSatiriDegistir);
                     }
                 });
             });

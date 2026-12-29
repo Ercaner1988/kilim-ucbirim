@@ -53,6 +53,11 @@ pub enum SekmeEylemi {
     Cogalt(usize),
     SagdakileriKapat(usize),
     DigerleriniKapat(usize),
+    /// Sekmeyi kapatmadan şeritten kaldırır.
+    Gizle(usize),
+    /// Gizli sekmeyi şeride alıp ona geçer.
+    GizliyiGoster(usize),
+    GizlileriGoster,
     AyarlarAc,
     BuyrukPaletiAc,
     HakkindaAc,
@@ -66,6 +71,7 @@ pub enum SekmeEylemi {
 pub fn sekme_cubugunu_ciz(
     ui: &mut Ui,
     sekmeler: &[Sekme],
+    gizli_sekmeler: &[Sekme],
     etkin: usize,
     profiller: &[KabukProfili],
     kenarlik_rengi: SekmeKenarlikRengi,
@@ -83,7 +89,11 @@ pub fn sekme_cubugunu_ciz(
     let morpheus = morpheus_basliklar && ui.fonts(|f| f.families().contains(&aile));
 
     // Sağdaki `+` ve `⌄` düğmeleri için yer ayır; sekmeler kalan alana sığdırılır.
-    let eylem_genisligi = 74.0;
+    let eylem_genisligi = if gizli_sekmeler.is_empty() {
+        74.0
+    } else {
+        102.0
+    };
     let max_sekme_alani = (ui.available_width() - eylem_genisligi).max(120.0);
     let n = sekmeler.len().max(1) as f32;
     let sekme_genisligi = (max_sekme_alani / n).clamp(96.0, 224.0);
@@ -207,6 +217,18 @@ pub fn sekme_cubugunu_ciz(
                                             ui.close();
                                         }
                                     }
+                                    let gizle = egui::Button::new(dil.metin("Gizle", "Hide"));
+                                    if ui
+                                        .add_enabled(baska_var, gizle)
+                                        .on_hover_text(dil.metin(
+                                            "Çalışmayı sürdürür; tesbih boncuğundan geri alınır",
+                                            "Keeps running; bring it back from the wooden bead",
+                                        ))
+                                        .clicked()
+                                    {
+                                        eylem = Some(SekmeEylemi::Gizle(idx));
+                                        ui.close();
+                                    }
                                 });
                             }
 
@@ -253,6 +275,11 @@ pub fn sekme_cubugunu_ciz(
         // `⌄` açılır kabuk ve içerik dizelgesi (2. görsel düzeni)
         let menu_r = kabuk_acilir_menusu(ui, profiller, palet, &mut eylem, kisayollar, dil);
         denetim.etkilesimli_ekle(menu_r.rect);
+
+        if !gizli_sekmeler.is_empty() {
+            let r = gizli_sekme_menusu(ui, gizli_sekmeler, palet, &mut eylem, kisayollar, dil);
+            denetim.etkilesimli_ekle(r.rect);
+        }
     });
 
     eylem
@@ -454,6 +481,48 @@ fn kabuk_acilir_menusu(
             dil.metin("Kabuk ve yönetim dizelgesi", "Shell and management panel"),
             Eylem::KabukDizelgesi,
         ))
+        .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Gizli sekmelerin sayısını taşıyan tesbih boncuğu; tıklanınca listesi açılır.
+fn gizli_sekme_menusu(
+    ui: &mut Ui,
+    gizli_sekmeler: &[Sekme],
+    palet: &TasarimPaleti,
+    eylem: &mut Option<SekmeEylemi>,
+    kisayollar: &KisayolAyarlari,
+    dil: ArayuzDili,
+) -> egui::Response {
+    let sayi = gizli_sekmeler.len().to_string();
+    let dugme = boncuk_dugme(ui, Boncuk::Tesbih, &sayi, 24.0);
+    let etiket = dil.metin("Gizli sekmeler", "Hidden tabs");
+    dugme.widget_info(|| WidgetInfo::labeled(Role::Button, true, etiket));
+    egui::Popup::menu(&dugme).show(|ui| {
+        Frame::NONE
+            .fill(palet.yuzey)
+            .inner_margin(Margin::same(4))
+            .show(ui, |ui| {
+                ui.set_min_width(270.0);
+                for (idx, sekme) in gizli_sekmeler.iter().enumerate() {
+                    let tur = sekme.etkin_kabuk_turu();
+                    let ikon = MenuIkon::Metin(tur.rozet(), kabuk_rozet_rengi(tur, palet));
+                    let yanit = menu_satiri(ui, ikon, &sekme.gorunen_baslik(), "", false, palet);
+                    menu_sec(ui, yanit, eylem, SekmeEylemi::GizliyiGoster(idx));
+                }
+                ui.separator();
+                let yanit = menu_satiri(
+                    ui,
+                    MenuIkon::Boncuk(Boncuk::Tesbih),
+                    dil.metin("Tümünü Göster", "Show All"),
+                    &kisayollar.etiket(Eylem::GizliSekmeleriGoster),
+                    false,
+                    palet,
+                );
+                menu_sec(ui, yanit, eylem, SekmeEylemi::GizlileriGoster);
+            });
+    });
+    dugme
+        .on_hover_text(kisayollar.ipucu(etiket, Eylem::GizliSekmeleriGoster))
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 

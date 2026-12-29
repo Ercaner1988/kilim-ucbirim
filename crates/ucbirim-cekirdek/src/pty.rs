@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use thiserror::Error;
 use ucbirim_kopru::CiktiTamponu;
 
@@ -93,6 +93,12 @@ impl UcbirimVekili {
         }
     }
 
+    /// Bayrağı yalnız çizim indirir; çizilmeyen (gizli) sekmenin kapanışı ona takılmasın.
+    fn kapandi(&self) {
+        self.kapatildi.store(true, Ordering::Release);
+        self.ctx.request_repaint();
+    }
+
     fn uyandir(&self) {
         if !self.uyanma_bekliyor.swap(true, Ordering::AcqRel) {
             self.ctx.request_repaint();
@@ -136,12 +142,10 @@ impl EventListener for UcbirimVekili {
             }
             Event::ChildExit(durum) => {
                 *self.cikis_kod.lock() = Some(durum.code());
-                self.kapatildi.store(true, Ordering::Release);
-                self.uyandir();
+                self.kapandi();
             }
             Event::Exit => {
-                self.kapatildi.store(true, Ordering::Release);
-                self.uyandir();
+                self.kapandi();
             }
             _ => {}
         }
@@ -190,8 +194,14 @@ impl OturumYazici {
     }
 }
 
+/// Yeni açılan kabuğun konsola bağlanması için kapanışta en az ve en çok bu kadar beklenir.
+/// Alt sınır, kabuğu ayrıca başlatan sarmalayıcılar (`pwsh-bun`) içindir.
+const BAGLANMA_SURESI: std::ops::Range<Duration> =
+    Duration::from_millis(600)..Duration::from_millis(1500);
+
 /// Tek bir uçbirim bölmesinin ConPTY + `alacritty_terminal` oturumu.
 pub struct BolmeOturumu {
+    acilis: Instant,
     pub id: u64,
     pub profil: KabukProfili,
     pub term: Arc<FairMutex<Term<UcbirimVekili>>>,
@@ -281,6 +291,7 @@ impl BolmeOturumu {
             })?;
 
         Ok(Self {
+            acilis: Instant::now(),
             id,
             profil,
             term,
@@ -447,6 +458,16 @@ impl BolmeOturumu {
     }
 
     pub fn kapat(&mut self) {
+        // Kabuk konsola bağlanmadan kapatılan sözde konsolun kapanış sinyali kimseye ulaşmaz;
+        // kabuk sonradan bağlanıp sahipsiz yaşar. Bağlandığını ilk pencere başlığı gösterir.
+        while self.is_parcacigi.is_some()
+            && self.vekil.cikis_kod.lock().is_none()
+            && (self.acilis.elapsed() < BAGLANMA_SURESI.start
+                || self.vekil.baslik.lock().is_none()
+                    && self.acilis.elapsed() < BAGLANMA_SURESI.end)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         buyruk_ilet(&self.tx, &self.poller, PtyBuyrugu::Kapat);
         if let Some(h) = self.is_parcacigi.take() {
             #[expect(
@@ -460,7 +481,8 @@ impl BolmeOturumu {
 
 impl Drop for BolmeOturumu {
     fn drop(&mut self) {
-        buyruk_ilet(&self.tx, &self.poller, PtyBuyrugu::Kapat);
+        // Beklenmezse süreç, sözde konsol kapanmadan çıkabilir ve kabuk sahipsiz kalır.
+        self.kapat();
     }
 }
 

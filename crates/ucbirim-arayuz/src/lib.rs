@@ -2,12 +2,16 @@
 
 mod devralma;
 pub mod kopru;
+mod pano_gorseli;
+mod pencere_durumu;
 pub mod pencereler;
 pub mod sekme_cubugu;
+mod yazma;
 
 use egui::{Context, Event, Frame, Key, RichText, TextEdit, Ui, ViewportCommand, Window, vec2};
 use kilim_pencere::{
-    KapatmaKarari, KilimUygulama, PencereDenetimi, TasarimPaleti, bagdastirici_ozeti,
+    KapatmaKarari, KilimUygulama, PencereDenetimi, TasarimPaleti, Tepsi, TepsiOlayi,
+    bagdastirici_ozeti,
 };
 use kilim_tema::{Rol, RolVer, TemaTercihi, Varyant};
 use kopru::{KopruDurumu, taniticilari_topla};
@@ -18,23 +22,35 @@ use pencereler::{
 };
 use sekme_cubugu::{Sekme, SekmeEylemi, sekme_cubugunu_ciz};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use ucbirim_ayar::{ArayuzDili, Ayarlar, DizinYerImleri, Eylem, TusBirlesimi};
 use ucbirim_cekirdek::alacritty_terminal::term::TermMode;
 use ucbirim_cekirdek::alacritty_terminal::term::search::Match;
 use ucbirim_cekirdek::{
-    BolmeOturumu, KabukProfili, YapistirmaAnalizi, kurulu_kabuklari_algila, pencere_boyutu,
-    yapistirma_analiz_et, yolu_alintila,
+    BolmeOturumu, KabukProfili, YapistirmaAnalizi, koseli_yapistirma_metni,
+    kurulu_kabuklari_algila, pencere_boyutu, soluk_oneri, yapistirma_analiz_et, yolu_alintila,
 };
 use ucbirim_tuval::{
     BolmeDugumu, BolmeYonu, ImlecDurumu, TuvalEylemi, bolme_agacini_ciz, dugumu_bol, dugumu_kapat,
     olaylari_vt_yap, yazilari_kur,
 };
+use yazma::{YazmaEylemi, YazmaSatiri, gonderme_tusu_mu, metin_girdisi_mi};
 
 pub const TEMA_ADI: &str = "kilim-ucbirim";
+
+/// Yeni sekme nereye konsun?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SekmeYeri {
+    Onde,
+    Arkada,
+    Gizli,
+}
 
 enum KlavyeGirdisi {
     Eylem(Eylem),
     Yapistir(String),
+    Gorsel(Arc<egui::ColorImage>),
     Terminal(Event),
     Yoksay,
 }
@@ -64,6 +80,7 @@ fn klavye_girdisi(olay: Event, kisayollar: &[(Eylem, TusBirlesimi)]) -> KlavyeGi
     }
     match olay {
         Event::Paste(metin) => KlavyeGirdisi::Yapistir(metin),
+        Event::PasteImage(gorsel) => KlavyeGirdisi::Gorsel(gorsel),
         _ => KlavyeGirdisi::Terminal(olay),
     }
 }
@@ -73,7 +90,7 @@ mod klavye_sinamasi {
     use super::*;
     use egui::{Modifiers, RawInput};
 
-    fn bas(tus: Key, mods: Modifiers) -> Event {
+    pub(crate) fn bas(tus: Key, mods: Modifiers) -> Event {
         Event::Key {
             key: tus,
             physical_key: None,
@@ -160,6 +177,8 @@ pub struct UcbirimUygulamasi {
     ayar: Ayarlar,
     profiller: Vec<KabukProfili>,
     sekmeler: Vec<Sekme>,
+    /// Çalışan ama şeritte görünmeyen sekmeler; `etkin_sekme` bunları hiç göstermez.
+    gizli_sekmeler: Vec<Sekme>,
     etkin_sekme: usize,
     sonraki_id: u64,
     imlec: ImlecDurumu,
@@ -187,6 +206,18 @@ pub struct UcbirimUygulamasi {
     kopru_son_tazeleme: Option<std::time::Instant>,
     /// `-Embedding` ile açıldıysa ilk devralmanın beklendiği son an.
     devralma_bekleme: Option<std::time::Instant>,
+
+    yazma: YazmaSatiri,
+    /// Yapıştırmanın ardından gönderilecek Enter: hangi bölmeye, ne zaman.
+    bekleyen_enter: Option<(u64, Instant)>,
+    bildirim: Option<(String, Instant)>,
+    tepsi: Option<Tepsi>,
+    /// Tepsi menüsünün yazıldığı dil; dil değişince menü yenilenir.
+    tepsi_dili: Option<ArayuzDili>,
+    /// Kurulamayan tepsi her karede yeniden denenmesin.
+    tepsi_denendi: bool,
+    /// Tepsiden "Çık" seçildi: kapatma tepsiye gizlemeye dönüşmesin.
+    cikis_istendi: bool,
 }
 
 impl UcbirimUygulamasi {
@@ -208,6 +239,7 @@ impl UcbirimUygulamasi {
             ayar,
             profiller,
             sekmeler: Vec::new(),
+            gizli_sekmeler: Vec::new(),
             etkin_sekme: 0,
             sonraki_id: 1,
             imlec: ImlecDurumu::default(),
@@ -232,6 +264,13 @@ impl UcbirimUygulamasi {
             kopru: None,
             kopru_son_tazeleme: None,
             devralma_bekleme: None,
+            yazma: YazmaSatiri::default(),
+            bekleyen_enter: None,
+            bildirim: None,
+            tepsi: None,
+            tepsi_dili: None,
+            tepsi_denendi: false,
+            cikis_istendi: false,
         };
 
         devralma::uyandirici_kur(&cc.egui_ctx);
@@ -300,20 +339,27 @@ impl UcbirimUygulamasi {
         let Some(oturum) = self.yeni_oturum_kur(ctx, profil.clone(), dizin) else {
             return;
         };
-        self.sekme_ekle(oturum, profil);
+        self.sekme_ekle(oturum, profil, SekmeYeri::Onde);
     }
 
-    fn sekme_ekle(&mut self, oturum: BolmeOturumu, profil: KabukProfili) {
+    fn sekme_ekle(&mut self, oturum: BolmeOturumu, profil: KabukProfili, yer: SekmeYeri) {
         let bolme_id = oturum.id;
         let sekme_id = self.sonraki_kimlik();
-        self.sekmeler.push(Sekme {
+        let sekme = Sekme {
             id: sekme_id,
             ozel_ad: None,
             kok: Some(BolmeDugumu::yaprak(oturum)),
             odakli_bolme: bolme_id,
             baslangic_kabugu: profil,
-        });
-        self.etkin_sekme = self.sekmeler.len().saturating_sub(1);
+        };
+        if yer == SekmeYeri::Gizli {
+            self.gizli_sekmeler.push(sekme);
+            return;
+        }
+        self.sekmeler.push(sekme);
+        if yer == SekmeYeri::Onde {
+            self.etkin_sekme = self.sekmeler.len() - 1;
+        }
     }
 
     fn etkin_bolme(&self) -> Option<&BolmeOturumu> {
@@ -397,11 +443,8 @@ impl UcbirimUygulamasi {
             }
             None => {
                 self.sekmeler.remove(self.etkin_sekme);
-                if self.sekmeler.is_empty() {
-                    ctx.send_viewport_cmd(ViewportCommand::Close);
-                } else if self.etkin_sekme >= self.sekmeler.len() {
-                    self.etkin_sekme = self.sekmeler.len() - 1;
-                }
+                self.etkin_sekme = self.etkin_sekme.min(self.sekmeler.len().saturating_sub(1));
+                self.sekme_kalmadiysa(ctx);
             }
         }
     }
@@ -416,8 +459,10 @@ impl UcbirimUygulamasi {
         for i in kapanacak.into_iter().rev() {
             self.sekme_kapat(i);
         }
-        if self.sekmeler.is_empty() && !self.devralma_bekleniyor() {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
+        self.gizli_sekmeler
+            .retain(|s| !s.kok.as_ref().is_some_and(BolmeDugumu::cikti_mi_hepsi));
+        if !self.devralma_bekleniyor() {
+            self.sekme_kalmadiysa(ctx);
         }
     }
 
@@ -440,7 +485,7 @@ impl UcbirimUygulamasi {
             let bracketed = b.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
             if bracketed {
                 b.yazi_gonder(&b"\x1b[200~"[..]);
-                b.yazi_gonder(metin.as_bytes().to_vec());
+                b.yazi_gonder(koseli_yapistirma_metni(metin).into_bytes());
                 b.yazi_gonder(&b"\x1b[201~"[..]);
             } else {
                 let cr = metin.replace("\r\n", "\r").replace('\n', "\r");
@@ -484,12 +529,18 @@ impl UcbirimUygulamasi {
                 }
             }
             Eylem::Kopyala => {
-                if let Some(metin) = self.etkin_bolme().and_then(BolmeOturumu::secili_metin)
-                    && !metin.is_empty()
-                {
-                    ctx.copy_text(metin);
+                self.secimi_kopyala(ctx);
+            }
+            Eylem::YazmaSatiri => {
+                if !self.ayar.yazma_satiri {
+                    self.yazma_satirini_ac(ctx, true);
+                } else if self.yazma.odakta {
+                    self.yazma.odagi_birak(ctx);
+                } else {
+                    self.yazma.odaklan();
                 }
             }
+            Eylem::GizliSekmeleriGoster => self.gizlileri_goster(),
             Eylem::Yapistir => {
                 // `ViewportCommand::RequestPaste` `egui` içinden `Event::Paste` üretir.
                 ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
@@ -631,6 +682,8 @@ impl UcbirimUygulamasi {
     }
 
     fn klavye_ve_pano_isle(&mut self, ctx: &Context) {
+        // Odak bu arada değiştiyse ertelenen gönderme düşer; taslak yerinde kalır.
+        let ertelenen = std::mem::take(&mut self.yazma.ertelenen);
         let modal_acik = self.modal_acik_mi();
 
         // Pencere kapanınca metin kutusunun klavye odağı kalmasın; aksi hâlde
@@ -647,18 +700,26 @@ impl UcbirimUygulamasi {
             return;
         }
 
+        let kisayollar = self.ayar.kisayollar.eslesmeler();
+        if self.ayar.yazma_satiri && self.yazma.odakta {
+            self.yazma_klavyesini_isle(ctx, &kisayollar, ertelenen);
+            return;
+        }
+
         let olaylar = ctx.input_mut(|i| {
             let (klavye, diger): (Vec<_>, Vec<_>) =
                 std::mem::take(&mut i.events).into_iter().partition(|o| {
                     matches!(
                         o,
-                        Event::Key { pressed: true, .. } | Event::Text(_) | Event::Paste(_)
+                        Event::Key { pressed: true, .. }
+                            | Event::Text(_)
+                            | Event::Paste(_)
+                            | Event::PasteImage(_)
                     )
                 });
             i.events = diger;
             klavye
         });
-        let kisayollar = self.ayar.kisayollar.eslesmeler();
         let mut terminal = Vec::new();
         for olay in olaylar {
             match klavye_girdisi(olay, &kisayollar) {
@@ -681,9 +742,53 @@ impl UcbirimUygulamasi {
                         return;
                     }
                 }
+                KlavyeGirdisi::Gorsel(gorsel) => {
+                    self.terminal_girdisi_gonder(&terminal);
+                    terminal.clear();
+                    if let Some(yol) = self.gorseli_yola_cevir(&gorsel) {
+                        self.pty_yapistir(&yol);
+                    }
+                }
             }
         }
         self.terminal_girdisi_gonder(&terminal);
+    }
+
+    /// Odak yazma satırındayken: uygulama kısayolları çalışır, gerisi metin kutusuna kalır,
+    /// uçbirime hiçbir tuş gitmez.
+    fn yazma_klavyesini_isle(
+        &mut self,
+        ctx: &Context,
+        kisayollar: &[(Eylem, TusBirlesimi)],
+        ertelenen: Vec<Event>,
+    ) {
+        let mut kutuya = Vec::new();
+        let yeni = ctx.input_mut(|i| std::mem::take(&mut i.events));
+        let mut olaylar = ertelenen.into_iter().chain(yeni);
+        while let Some(olay) = olaylar.next() {
+            // Kutu önceki girdiyi bu karenin çiziminde alır; gönderme ondan sonraya kalır.
+            if gonderme_tusu_mu(&olay) && kutuya.iter().any(metin_girdisi_mi) {
+                self.yazma.ertelenen = std::iter::once(olay).chain(olaylar).collect();
+                ctx.request_repaint();
+                break;
+            }
+            match klavye_girdisi(olay, kisayollar) {
+                KlavyeGirdisi::Eylem(eylem) => self.eylemi_calistir(ctx, eylem),
+                KlavyeGirdisi::Yoksay => {}
+                KlavyeGirdisi::Yapistir(metin) => kutuya.push(Event::Paste(metin)),
+                KlavyeGirdisi::Gorsel(gorsel) => {
+                    if let Some(yol) = self.gorseli_yola_cevir(&gorsel) {
+                        kutuya.push(Event::Paste(yol));
+                    }
+                }
+                KlavyeGirdisi::Terminal(olay) => match self.yazma.olay(olay) {
+                    Ok(olay) => kutuya.push(olay),
+                    Err(Some(eylem)) => self.yazma_eylemini_uygula(ctx, eylem),
+                    Err(None) => {}
+                },
+            }
+        }
+        ctx.input_mut(|i| i.events = kutuya);
     }
 
     fn terminal_girdisi_gonder(&mut self, olaylar: &[Event]) {
@@ -830,6 +935,11 @@ impl UcbirimUygulamasi {
             }
             TuvalEylemi::DizinYerImleriniAc => self.yer_imlerini_ac(),
             TuvalEylemi::DiziniYerImineEkle(dizin) => self.yer_imini_guncelle(dizin, true),
+            TuvalEylemi::SecimBitti if self.ayar.secince_kopyala => self.secimi_kopyala(ctx),
+            TuvalEylemi::SecimBitti => {}
+            TuvalEylemi::YazmaSatiriDegistir => {
+                self.yazma_satirini_ac(ctx, !self.ayar.yazma_satiri);
+            }
         }
     }
 
@@ -840,9 +950,7 @@ impl UcbirimUygulamasi {
             }
             SekmeEylemi::Kapat(idx) => {
                 self.sekme_kapat(idx);
-                if self.sekmeler.is_empty() {
-                    ctx.send_viewport_cmd(ViewportCommand::Close);
-                }
+                self.sekme_kalmadiysa(ctx);
             }
             SekmeEylemi::Tasi(a, b) if a < self.sekmeler.len() && b < self.sekmeler.len() => {
                 let s = self.sekmeler.remove(a);
@@ -884,6 +992,9 @@ impl UcbirimUygulamasi {
                 }
                 self.etkin_sekme = 0;
             }
+            SekmeEylemi::Gizle(idx) => self.sekmeyi_gizle(idx),
+            SekmeEylemi::GizliyiGoster(idx) => self.gizliyi_goster(idx),
+            SekmeEylemi::GizlileriGoster => self.gizlileri_goster(),
             SekmeEylemi::AyarlarAc => self.eylemi_calistir(ctx, Eylem::Ayarlar),
             SekmeEylemi::BuyrukPaletiAc => self.eylemi_calistir(ctx, Eylem::BuyrukPaleti),
             SekmeEylemi::HakkindaAc => self.eylemi_calistir(ctx, Eylem::Hakkinda),
@@ -1047,7 +1158,9 @@ impl UcbirimUygulamasi {
             .kopru_son_tazeleme
             .is_none_or(|t| simdi.duration_since(t).as_millis() >= 250);
         if tazele {
-            kopru.kayit().yenile(taniticilari_topla(&self.sekmeler));
+            kopru.kayit().yenile(taniticilari_topla(
+                self.sekmeler.iter().chain(&self.gizli_sekmeler),
+            ));
             self.kopru_son_tazeleme = Some(simdi);
         }
     }
@@ -1067,12 +1180,19 @@ impl KilimUygulama for UcbirimUygulamasi {
         self.tercih.ortaktan_tazele(ctx);
     }
 
+    fn arka_plan(&mut self, ctx: &Context) {
+        // Gizli konsolun yeri tepsinin varlığına bağlı: önce tepsi.
+        self.tepsiyi_esitle(ctx);
+        self.arka_plan_isleri(ctx);
+    }
+
     fn ust_cubuk(&mut self, ui: &mut Ui, denetim: &mut PencereDenetimi) {
         kilim_pencere::baslik_dili_ingilizce(ui.ctx(), self.ayar.arayuz_dili == ArayuzDili::En);
         let palet = TasarimPaleti::baglamdan(ui.ctx());
         if let Some(eylem) = sekme_cubugunu_ciz(
             ui,
             &self.sekmeler,
+            &self.gizli_sekmeler,
             self.etkin_sekme,
             &self.profiller,
             self.ayar.sekme_kenarlik_rengi,
@@ -1089,14 +1209,23 @@ impl KilimUygulama for UcbirimUygulamasi {
 
     fn govde(&mut self, ui: &mut Ui, _denetim: &mut PencereDenetimi) {
         let ctx = ui.ctx().clone();
-        self.devralmalari_ac(&ctx);
-        self.cikan_sekmeleri_temizle(&ctx);
-        self.kopru_durumunu_esitle();
+        self.arka_plan_isleri(&ctx);
         self.klavye_ve_pano_isle(&ctx);
 
         let palet = TasarimPaleti::baglamdan(&ctx);
         let mut tuval_eylemi = None;
         let tekerlek_kapali = self.modal_acik_mi();
+
+        if self.ayar.yazma_satiri {
+            self.yazma.oneri = self
+                .etkin_bolme()
+                .and_then(|b| soluk_oneri(&*b.term.lock()));
+            if let Some(eylem) = self.yazma.ciz(ui, &palet, self.ayar.arayuz_dili) {
+                self.yazma_eylemini_uygula(&ctx, eylem);
+            }
+        } else {
+            self.yazma.odakta = false;
+        }
 
         if let Some(sekme) = self.sekmeler.get_mut(self.etkin_sekme)
             && let Some(kok) = sekme.kok.as_mut()
@@ -1222,12 +1351,23 @@ impl KilimUygulama for UcbirimUygulamasi {
         }
 
         self.arama_cubugu_ciz(&ctx, &palet);
+        self.bildirimi_ciz(&ctx, &palet);
     }
 
     fn kapatma_istegi(&mut self, _ctx: &Context) -> KapatmaKarari {
-        for i in (0..self.sekmeler.len()).rev() {
-            self.sekme_kapat(i);
+        if self.tepsi_var() && !self.cikis_istendi {
+            if self.ayar.kapatinca_tepsiye && !self.sekmeler.is_empty() {
+                return KapatmaKarari::TepsiyeGizle;
+            }
+            if !self.gizli_sekmeler.is_empty() {
+                // Uygulamaların gizli konsolları pencereyle birlikte ölmesin; onlar bitince çıkılır.
+                for i in (0..self.sekmeler.len()).rev() {
+                    self.sekme_kapat(i);
+                }
+                return KapatmaKarari::TepsiyeGizle;
+            }
         }
+        self.tum_sekmeleri_kapat();
         KapatmaKarari::Kapat
     }
 }

@@ -43,6 +43,9 @@
 - **Windows kabukları:** Windows PowerShell, CMD, PowerShell 7 (`pwsh`), Git Bash, kurulu her WSL dağıtımı ve Visual Studio Developer Command Prompt / PowerShell kendiliğinden algılanır; `ucbirim.toml` içindeki `[[ozel_kabuklar]]` ile kendi profillerinizi ekleyebilirsiniz. Alacritty’nin `terminal.shell` tercihi de bir profil olarak okunur ve Ayarlarda kabuk seçilmediyse varsayılan olur.
 - **Dizin izleme:** Kabuk OSC 7 ya da OSC 9;9 ile çalışma dizinini bildirdiğinde alt çubuk, yer imleri ve “bu dizinde yeni sekme” onu kullanır. Sürükle-bırakılan yollar kabuk türüne göre tırnaklanır.
 - **Kilim görünümü:** Açık/koyu tema, boncuk düğmeleri, ayarlanabilir renk ve saydamlık, kesirli DPI’da hücre hizası.
+- **Yazma satırı (isteğe bağlı):** Pencerenin altında çok satırlı bir metin alanı. `Enter` yeni satır açar, `Ctrl+Enter` metni CLI’nın girdi satırına, imlecin olduğu yere işleyip gönderir; `Ctrl+Shift+Enter` göndermeden ekler. Claude Code’un soluk yazıyla gösterdiği yanıt önerisi satır boşken ipucu olur, `Tab` ile alınır. Öneri ekrandan okunur; CLI’nın görünümü değişirse çalışmayabilir.
+- **Pano:** Seçilen metin seçim bitince panoya alınır. Panoda görsel varsa yapıştırınca `%LOCALAPPDATA%\kilim-ucbirim\yapistirilan` altına PNG yazılır ve yolu yapıştırılır; 30 günden eski görseller silinir.
+- **Tepsi ve gizli sekmeler:** Tesbih boncuğu simgesinden pencere geri çağrılır. Başka programların açtığı konsollar öne geçebilir, arka planda ya da gizli açılabilir.
 - **Yerel komut köprüsü:** `kilim-kopru.exe` ayrı istemcidir. Ayarlarda açıkça etkinleştirilmedikçe köprü kapalıdır; yalnız geri döngüye bağlanır ve bağlantıda jeton ister. Jetonu paylaşmayın. Jeton bir yetki sınırı değil, kaza önleyicidir: aynı Windows kullanıcısıyla çalışan her program jeton dosyasını okuyabilir. Köprünün erişimi, açık uçbirim oturumlarında komut çalıştırmayı kapsar; yalnız güvendiğiniz yerel istemciler için açın. Ayrıntı: [Komut köprüsü](#komut-köprüsü-kilim-kopru).
 
 ## Örnek kullanım
@@ -73,6 +76,9 @@
 | Çalışma dizinini değiştir / Gezginde aç / panoya al / üst dizine geç | `Ctrl+Shift+F9` / `Ctrl+Shift+F10` / `Ctrl+Shift+F11` / `Ctrl+Shift+F12` |
 | Tümünü seç / ekranı temizle | `Ctrl+Shift+A` / `Ctrl+Shift+L` |
 | Dizin yer imlerini göster / geçerli dizini kaydet | `Ctrl+Shift+J` / `Ctrl+Shift+K` |
+| Yazma satırını aç / odağı satır ile uçbirim arasında değiştir | `Ctrl+Shift+Y` |
+| Yazma satırı: gönder / göndermeden ekle / uçbirime dön | `Ctrl+Enter` / `Ctrl+Shift+Enter` / `Esc` |
+| Gizli sekmeleri göster | `Ctrl+Shift+G` |
 | Yapıştırma onayı: olduğu gibi / tek satır / iptal | `Ctrl+Enter` / `Alt+T` / `Esc` |
 | Dizin seçerek yeni sekme | `Ctrl+Shift+O` |
 | Yatay / dikey / akıllı bölme | `Alt+Shift+-` / `Alt+Shift++` / `Alt+Shift+D` |
@@ -85,7 +91,7 @@ Varsayılan eşlemeler kabuğun `Ctrl+C`, `Ctrl+D`, `Ctrl+R` ve `Ctrl+L` gibi tu
 `buyruk_paleti`, `ayarlar`, `hakkinda`, `gecmiste_ara`, `gecmiste_geri_ara`,
 `dizin_secerek_yeni_sekme`, `yatay_bol`, `dikey_bol`, `akilli_bol`, `yazi_buyut`,
 `yazi_buyut_es`, `yazi_kucult`, `yazi_sifirla` (değer örneği: `"Ctrl+Shift+T"`). Tablodaki öteki
-eşlemeler (`Ctrl+1..9`, `Ctrl+Shift+1..9`, `Ctrl+Shift+F2..F12`, `J/K/M/N/I/A/L`, `Ctrl+S`,
+eşlemeler (`Ctrl+1..9`, `Ctrl+Shift+1..9`, `Ctrl+Shift+F2..F12`, `J/K/M/N/I/A/L/Y/G`, `Ctrl+S`,
 yapıştırma onayı ve arama tuşları) sabittir. Buyruk
 Paleti’nde aramayla tek sonuca kaldığınızda `Enter` o sonucu çalıştırır. Bu yol, numaralı
 kısayolların dışındaki kabuk profillerinde de kullanılabilir.
@@ -114,6 +120,11 @@ Ayarlar penceresindeki seçeneklerin çoğu `ucbirim.toml` içinde düz alan ola
 | `terminal_zemin_rengi` / `terminal_zemin_opakligi` | tema rengi / `100` | `[r, g, b]` / 0–100 |
 | `sekme_kenarlik_rengi` | Firuze | Firuze ya da Akik |
 | `kopru_etkin` | `false` | komut köprüsü |
+| `yazma_satiri` | `false` | alttaki çok satırlı yazma satırı |
+| `secince_kopyala` | `true` | seçilen metni kendiliğinden panoya alma |
+| `uygulama_sekmesi` | `one_gecir` | başka programın açtığı konsol: `one_gecir`, `arka_planda`, `gizli` |
+| `tepsi_simgesi` | `true` | tepside tesbih boncuğu |
+| `kapatinca_tepsiye` | `false` | pencere kapanınca sekmeler tepside sürsün |
 | `[[ozel_kabuklar]]` | yok | `id`, `ad`, `program`, `argumanlar`, `baslangic_dizini` |
 
 ### Komut köprüsü (`kilim-kopru`)
@@ -196,6 +207,8 @@ Tablo yalnız çalışma alanı düzeyindeki bağımlılıkları gösterir; sand
 
 Henüz bir GitHub Release yayımlanmadı; aşağıdakiler `kilim-ucbirim` dalındadır.
 
+- Yazma satırı, seçince kopyalama, görsel yapıştırma, tepsi simgesi ve gizli sekmeler.
+- Onaylı “Olduğu Gibi Yapıştır” 1200 karakterden uzun metni artık kesmiyor.
 - Dizin yer imleri, fare ipuçlarında kısayol keşfi, ayar kayıt geri bildirimi, aynı karede sıralı klavye girdisi ve yerel Morpheus başlık seçeneği.
 - Türkçe / English arayüz dili.
 - Yerel komut köprüsü ve `kilim-kopru` istemcisi; köprü çıktısı ANSI denetim dizilerinden arındırılır.
