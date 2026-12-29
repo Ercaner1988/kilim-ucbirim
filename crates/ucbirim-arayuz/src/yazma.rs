@@ -2,7 +2,7 @@
 //! metin oraya, imlecin bulunduğu yere (orada yazı varsa arkasına) işlenir.
 
 use egui::{
-    Event, Frame, Key, Margin, Modifiers, Panel, RichText, ScrollArea, Stroke, TextEdit, Ui,
+    Event, Frame, Key, Margin, Modifiers, Panel, Rect, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
 use kilim_pencere::TasarimPaleti;
 use kilim_tema::{Rol, dugme};
@@ -26,6 +26,8 @@ pub(crate) struct YazmaSatiri {
     odak_iste: bool,
     /// Son çizimdeki panel yüksekliği; bildirim bunun üstünde durur.
     pub(crate) yukseklik: f32,
+    /// Son çizimdeki yeri; üstüne bırakılan dosya kutuya girer.
+    pub(crate) alan: Option<Rect>,
     /// Kutu aynı karedeki metni alsın diye sonraki kareye bırakılan gönderme tuşu ve ardı.
     pub(crate) ertelenen: Vec<Event>,
     /// CLI'nın gösterdiği soluk öneri; taslak boşken ipucu olarak görünür.
@@ -55,6 +57,16 @@ pub(crate) fn metin_girdisi_mi(olay: &Event) -> bool {
 impl YazmaSatiri {
     fn kimlik() -> egui::Id {
         egui::Id::unique("ucbirim-yazma-satiri")
+    }
+
+    /// Bırakılan dosyaların yollarını taslağın sonuna ekler ve kutuya odaklanır.
+    pub(crate) fn sona_ekle(&mut self, yollar: &str) {
+        if self.taslak.ends_with(|c: char| !c.is_whitespace()) {
+            self.taslak.push(' ');
+        }
+        self.taslak.push_str(yollar);
+        self.taslak.push(' ');
+        self.odaklan();
     }
 
     pub(crate) fn odaklan(&mut self) {
@@ -163,6 +175,7 @@ impl YazmaSatiri {
                 });
             });
         self.yukseklik = panel.response.rect.height();
+        self.alan = Some(panel.response.rect);
         eylem
     }
 }

@@ -3095,6 +3095,7 @@ dependencies = [
 name = "ucbirim-arayuz"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "eframe",
  "egui",
  "egui_kittest",

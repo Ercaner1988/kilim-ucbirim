@@ -4,6 +4,7 @@
 //! `wgpu` (DirectX 12) ve Kilim tasarım katmanı.
 
 pub mod ayar;
+pub mod birakma;
 pub mod cerceve;
 pub mod dugmeler;
 pub mod tasarim;
@@ -12,6 +13,7 @@ pub mod wgpu_kur;
 pub mod win32;
 
 pub use ayar::{KapatmaKarari, PencereDugmeStili, PencereYapilandirma, WgpuArkaUc};
+pub use birakma::{Birakilanlar, birakilanlari_al};
 pub use cerceve::{KilimCerceve, KilimUygulama, PencereDenetimi};
 pub use dugmeler::{
     BaslikTusuDurumu, DUGME_GENISLIK, DugmeBolgeleri, PencereTusu, baslik_dili_ingilizce,
@@ -45,6 +47,10 @@ where
         .with_resizable(true)
         .with_taskbar(ayar.gorev_cubugunda)
         .with_transparent(false);
+    // Bırakılan dosyaları `win32` alır (bkz. `birakma`).
+    if cfg!(windows) {
+        viewport = viewport.with_drag_and_drop(false);
+    }
 
     if let Some(max_b) = ayar.max_boyut {
         viewport = viewport.with_max_inner_size(max_b);

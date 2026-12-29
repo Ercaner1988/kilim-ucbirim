@@ -200,6 +200,50 @@ impl UcbirimUygulamasi {
         }
     }
 
+    /// Yolları etkin kabuğa göre alıntılayıp boşlukla birleştirir.
+    fn yollari_birlestir(&self, yollar: &[PathBuf]) -> Option<String> {
+        let tur = self.etkin_bolme()?.kabuk_turu();
+        let metin: Vec<_> = yollar.iter().map(|y| yolu_alintila(y, tur)).collect();
+        (!metin.is_empty()).then(|| metin.join(" "))
+    }
+
+    /// Gezgin'de kopyalanan dosyalar panoda metin ya da görsel değil, dosya listesidir; egui'nin
+    /// yapıştırması onları görmez. Liste varsa alıntılanmış yollar döner.
+    pub(crate) fn panodaki_dosyalar(&self) -> Option<String> {
+        let mut pano = arboard::Clipboard::new().ok()?;
+        self.yollari_birlestir(&pano.get().file_list().ok()?)
+    }
+
+    /// Yazma kutusuna yapıştırma: dosya yolları hemen, metin ve görsel sonraki karede gelir.
+    pub(crate) fn kutuya_yapistir(&self, ctx: &Context) -> Option<Event> {
+        let yollar = self.panodaki_dosyalar();
+        if yollar.is_none() {
+            ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+        }
+        yollar.map(Event::Paste)
+    }
+
+    /// Pencereye bırakılan dosyalar: odak yazma satırındaysa ya da üstüne bırakıldıysa kutuya,
+    /// değilse etkin bölmeye.
+    pub(crate) fn birakilan_dosyalari_isle(&mut self, ctx: &Context) {
+        let birakilan = birakilanlari_al(ctx);
+        if self.modal_acik_mi() {
+            return;
+        }
+        let Some(yollar) = self.yollari_birlestir(&birakilan.yollar) else {
+            return;
+        };
+        let ustunde = birakilan
+            .nokta
+            .is_some_and(|n| self.yazma.alan.is_some_and(|a| a.contains(n)));
+        if self.ayar.yazma_satiri && (self.yazma.odakta || ustunde) {
+            self.yazma.sona_ekle(&yollar);
+        } else if let Some(b) = self.etkin_bolme() {
+            b.yazi_gonder(format!("{yollar} ").into_bytes());
+            self.imlec.sifirla();
+        }
+    }
+
     /// Yazma satırındaki metni CLI satırına işler; `enter` ise ardından gönderir.
     pub(crate) fn yazma_gonder(&mut self, ctx: &Context, enter: bool) {
         let metin = self.yazma.taslak.trim_end_matches(['\r', '\n']).to_owned();
@@ -432,6 +476,32 @@ mod sinama {
         app.etkin_bolme().unwrap().yazi_gonder(&b"\r"[..]);
         let sonuc = bekle(&mut app, &ctx, |m| m.contains("A2"));
         assert!(sonuc.contains("A1") && sonuc.contains("A2"), "{sonuc}");
+    }
+
+    #[test]
+    fn birakilan_dosya_odaga_gore_kutuya_ya_da_ucbirime_gider() {
+        use kilim_pencere::birakma::dosyalari_birak;
+        let ctx = Context::default();
+        let mut app = cmd_uygulamasi(&ctx);
+        app.ayar.yazma_satiri = true;
+        bekle(&mut app, &ctx, |m| m.contains('>'));
+
+        app.yazma.odakta = true;
+        app.yazma.taslak = "bak".into();
+        dosyalari_birak(
+            &ctx,
+            vec![r"C:\a b\film.mp4".into(), r"C:\r.png".into()],
+            (0, 0),
+        );
+        app.birakilan_dosyalari_isle(&ctx);
+        assert_eq!(app.yazma.taslak, r#"bak "C:\a b\film.mp4" C:\r.png "#);
+
+        app.yazma.odakta = false;
+        dosyalari_birak(&ctx, vec![r"C:\ucbirime.png".into()], (0, 0));
+        app.birakilan_dosyalari_isle(&ctx);
+        let metin = bekle(&mut app, &ctx, |m| m.contains("ucbirime.png"));
+        assert!(metin.contains("ucbirime.png"), "{metin}");
+        assert!(!metin.contains("film.mp4"), "{metin}");
     }
 
     #[test]

@@ -320,22 +320,6 @@ fn yaprak_ciz(
     let cevap = ui.allocate_rect(tuval_px, Sense::click_and_drag());
     let cevap = cevap.on_hover_cursor(CursorIcon::Text);
 
-    // Sürükle-bırak dosyaları: etkin bölmeye bırakıldıysa güvenli tırnakla gönder.
-    if tuval_px.contains(ui.ctx().pointer_latest_pos().unwrap_or(Pos2::ZERO)) || odakli {
-        let birakilan = ui.ctx().input(|i| i.raw.dropped_files.clone());
-        if !birakilan.is_empty() {
-            let mut parcalar = Vec::new();
-            for dosya in birakilan {
-                let p = dosya.path();
-                parcalar.push(yolu_alintila(p, oturum.kabuk_turu()));
-            }
-            if !parcalar.is_empty() {
-                let metin = format!("{} ", parcalar.join(" "));
-                oturum.yazi_gonder(metin.into_bytes());
-            }
-        }
-    }
-
     let hucreyi_bul = |pos: Pos2| {
         let x = ((pos.x - ic_alan.left()).max(0.0) / hucre_w).floor() as usize;
         let y = ((pos.y - ic_alan.top()).max(0.0) / hucre_h).floor() as usize;
