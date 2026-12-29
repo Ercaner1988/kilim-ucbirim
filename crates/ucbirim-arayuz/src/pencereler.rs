@@ -846,6 +846,15 @@ pub fn ayarlar_penceresi_ciz(
                     if cfg!(windows) {
                         degisti |= kilim_tema::kutu(
                             ui,
+                            &mut ayar.tek_pencere,
+                            dil.metin(
+                                "Tek pencere: yeni açılışlar buraya sekme olsun (yeniden başlatınca)",
+                                "Single window: new launches open a tab here (after restart)",
+                            ),
+                        )
+                        .changed();
+                        degisti |= kilim_tema::kutu(
+                            ui,
                             &mut ayar.tepsi_simgesi,
                             dil.metin(
                                 "Tepside tesbih boncuğu simgesi",

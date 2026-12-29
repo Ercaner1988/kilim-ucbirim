@@ -278,6 +278,7 @@ impl UcbirimUygulamasi {
     /// Pencere görünmese de süren işler: uygulama konsolları, biten oturumlar, köprü.
     pub(crate) fn arka_plan_isleri(&mut self, ctx: &Context) {
         self.devralmalari_ac(ctx);
+        self.istenen_sekmeleri_ac(ctx);
         self.cikan_sekmeleri_temizle(ctx);
         self.kopru_durumunu_esitle();
         self.bekleyen_enteri_gonder(ctx);

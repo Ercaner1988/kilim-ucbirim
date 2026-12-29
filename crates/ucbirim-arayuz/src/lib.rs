@@ -1373,7 +1373,7 @@ impl KilimUygulama for UcbirimUygulamasi {
 }
 
 /// `--dizin <yol>` argümanı geçerli bir dizinse onu döndürür.
-fn komut_satiri_dizini() -> Option<PathBuf> {
+pub fn komut_satiri_dizini() -> Option<PathBuf> {
     let mut argumanlar = std::env::args_os().skip(1);
     while let Some(a) = argumanlar.next() {
         if a == "--dizin" {
