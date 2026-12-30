@@ -59,9 +59,11 @@ pub(crate) struct EkPencereDurumu {
 
 /// Pencerenin istemci alanı, bütün ekranların ortak piksel düzleminde.
 fn piksel_alani(ctx: &Context, id: ViewportId) -> Option<Rect> {
+    // `input` içinden egui'ye dönülmez: kilit iç içe alınır, o sırada yazan varsa arayüz donar.
+    let yakinlik = ctx.zoom_factor();
     ctx.input(|i| {
         let bilgi = i.raw.viewports.get(&id)?;
-        let olcek = bilgi.native_pixels_per_point? * ctx.zoom_factor();
+        let olcek = bilgi.native_pixels_per_point? * yakinlik;
         Some(bilgi.inner_rect? * olcek)
     })
 }
@@ -318,6 +320,9 @@ impl UcbirimUygulamasi {
         onceki: Option<usize>,
         serit_alti: f32,
     ) {
+        if self.suruklenen_sekme.is_none() && onceki.is_none() {
+            return;
+        }
         let burasi = ctx.viewport_id();
         let hedef = ctx
             .input(|i| i.pointer.latest_pos())
@@ -330,8 +335,6 @@ impl UcbirimUygulamasi {
             self.birakma = None;
             self.sekmeyi_birak(ctx, idx, hedef.unwrap_or(BirakmaHedefi::Yok));
             ctx.request_repaint_of(ViewportId::ROOT);
-        } else if self.birakma.is_some_and(|(k, _)| k == burasi) {
-            self.birakma = None;
         }
     }
 
@@ -486,6 +489,49 @@ mod sinama {
         assert!(app.sekmeler.is_empty() && app.baska_pencerede_sekme_var());
         app.tum_sekmeleri_kapat();
         assert!(!app.baska_pencerede_sekme_var());
+    }
+
+    /// Kabuk çıktısı ayrı iş parçacığından yeniden çizim isterken egui kilidi iç içe alınırsa
+    /// arayüz donar.
+    #[test]
+    fn surukleme_kabuk_ciktisi_gelirken_kilitlenmez() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (bitti, bekle) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let ctx = Context::default();
+            let mut girdi = egui::RawInput::default();
+            let bilgi = girdi.viewports.entry(ViewportId::ROOT).or_default();
+            bilgi.inner_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)));
+            bilgi.native_pixels_per_point = Some(1.0);
+            let mut app = uygulama(&ctx, 0);
+            let dur = std::sync::Arc::new(AtomicBool::new(false));
+            let yazan: Vec<_> = (0..3)
+                .map(|_| {
+                    let (ctx, dur) = (ctx.clone(), dur.clone());
+                    std::thread::spawn(move || {
+                        while !dur.load(Ordering::Relaxed) {
+                            ctx.request_repaint();
+                        }
+                    })
+                })
+                .collect();
+            let cikti = ctx.run_ui(girdi, |ui| {
+                for _ in 0..20_000 {
+                    app.birakma_hedefi(ui.ctx(), pos2(100.0, 20.0), 36.0);
+                    app.odagi_izle(ui.ctx());
+                    app.uyandirmayi_yonelt(ui.ctx());
+                }
+            });
+            cikti.textures_delta.clone().clear();
+            dur.store(true, Ordering::Relaxed);
+            for y in yazan {
+                y.join().unwrap();
+            }
+            bitti.send(()).unwrap();
+        });
+        bekle
+            .recv_timeout(Duration::from_secs(20))
+            .expect("egui kilidi iç içe alındı");
     }
 
     #[test]
