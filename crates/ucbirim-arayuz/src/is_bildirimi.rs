@@ -19,6 +19,19 @@ fn sure_metni(sure: Duration, dil: ArayuzDili) -> String {
     }
 }
 
+/// Birlikte biten işlerin tek bildirimi; hiçbiri öbürünün üstüne yazmasın.
+fn toplu_haber(
+    mut haberler: Vec<(&'static str, String)>,
+    dil: ArayuzDili,
+) -> Option<(&'static str, String)> {
+    if haberler.len() < 2 {
+        return haberler.pop();
+    }
+    let satirlar: Vec<_> = haberler.iter().map(|(b, m)| format!("{b}: {m}")).collect();
+    let baslik = dil.metin("İşler bitti", "Jobs finished");
+    Some((baslik, satirlar.join("\n")))
+}
+
 /// Bildirimin başlığı ve metni.
 fn haber(is: &BitenIs, sekme: &str, dil: ArayuzDili) -> (&'static str, String) {
     let baslik = if is.claude {
@@ -26,10 +39,12 @@ fn haber(is: &BitenIs, sekme: &str, dil: ArayuzDili) -> (&'static str, String) {
     } else {
         dil.metin("İş bitti", "Job finished")
     };
-    let ad = is
-        .program
-        .as_deref()
-        .unwrap_or_else(|| sekme.trim_start_matches(|c: char| !c.is_alphanumeric()));
+    // Kabuk sekmesinin başlığı komutu argümanlarıyla gösterebilir; bildirime girmez.
+    let ad = match &is.program {
+        Some(ad) => ad,
+        None if is.claude => sekme.trim_start_matches(|c: char| !c.is_alphanumeric()),
+        None => dil.metin("Komut", "Command"),
+    };
     (baslik, format!("{ad} · {}", sure_metni(is.sure, dil)))
 }
 
@@ -57,20 +72,22 @@ impl UcbirimUygulamasi {
         if !self.ayar.is_bildirimi {
             return;
         }
-        for (id, sekme, is) in bitenler {
-            let (baslik, metin) = haber(&is, &sekme, self.ayar.arayuz_dili);
-            if onde {
-                self.bildir(format!("{baslik}: {metin}"));
-                continue;
-            }
-            if let Some(tepsi) = &self.tepsi {
-                tepsi.balon(baslik, &metin);
-                self.balon_sekmesi = Some(id);
-            }
-            ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(
-                egui::UserAttentionType::Informational,
-            ));
+        let dil = self.ayar.arayuz_dili;
+        let haberler = bitenler.iter().map(|(_, s, is)| haber(is, s, dil));
+        let Some((baslik, metin)) = toplu_haber(haberler.collect(), dil) else {
+            return;
+        };
+        if onde {
+            self.bildir(format!("{baslik}: {metin}"));
+            return;
         }
+        if let Some(tepsi) = &self.tepsi {
+            tepsi.balon(baslik, &metin);
+            self.balon_sekmesi = bitenler.first().map(|(id, ..)| *id);
+        }
+        ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(
+            egui::UserAttentionType::Informational,
+        ));
     }
 
     /// Bildirime tıklandı: işin sekmesine geçer (gizliyse şeride alır) ve pencereyi öne getirir.
@@ -106,6 +123,10 @@ mod sinama {
             haber(&is(3720, false, Some("cargo")), "pwsh", tr),
             ("İş bitti", "cargo · 1 sa 2 dk".into())
         );
+        let adsiz = haber(&is(31, false, None), "cmd - x --token gizli", tr);
+        assert_eq!(adsiz, ("İş bitti", "Komut · 31 sn".into()));
+        let (_, ikisi) = toplu_haber(vec![adsiz, ("B", "b".into())], tr).unwrap();
+        assert_eq!(ikisi, "İş bitti: Komut · 31 sn\nB: b");
         assert_eq!(sure_metni(Duration::from_secs(31), ArayuzDili::En), "31 s");
     }
 }
