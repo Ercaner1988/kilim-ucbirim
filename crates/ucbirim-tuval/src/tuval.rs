@@ -623,9 +623,9 @@ fn izgarayi_ciz(
             let mut bg = renkler.renk_coz(hucre.cell.bg, icerik.colors);
             if bayrak.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg);
-                // Ters videoda zemin yazı rengi olur; saydam zemin yazıyı da saydamlaştırmasın.
+                // Ters videoda zemin yazı rengi olur; saydam zemin yazıyı da görünmez yapmasın.
                 if fg == renkler.arka_plan {
-                    fg = renkler.arka_plan_opak;
+                    fg = renkler.ters_yazi(bg);
                 }
             }
             if bayrak.contains(Flags::DIM) {
@@ -890,6 +890,27 @@ fn baglam_menusu_ciz(
     tiklandi
 }
 
+/// Metnin `genislik` içine sığan son parçası; kısaldıysa başına `…` konur. En az dört harf
+/// sığmıyorsa `None`.
+fn sonunu_sigdir(metin: &str, genislik: f32, olc: impl Fn(&str) -> f32) -> Option<String> {
+    if olc(metin) <= genislik {
+        return Some(metin.to_owned());
+    }
+    let baslar: Vec<usize> = metin.char_indices().map(|(i, _)| i).collect();
+    let aday = |atlanan: usize| format!("…{}", &metin[baslar[atlanan]..]);
+    // Atlanan harf arttıkça genişlik azalır: sığan ilk yer ikiye bölerek bulunur.
+    let (mut az, mut cok) = (1, baslar.len());
+    while az < cok {
+        let orta = (az + cok) / 2;
+        if olc(&aday(orta)) <= genislik {
+            cok = orta;
+        } else {
+            az = orta + 1;
+        }
+    }
+    (az + 4 <= baslar.len()).then(|| aday(az))
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "egui çizicisi; uygulama durumunun ayrı parçaları ayrı ödünç alınıyor"
@@ -955,64 +976,49 @@ fn yol_cubugunu_ciz(
                     let yol = yolu_alintila(ust, oturum.kabuk_turu());
                     oturum.yazi_gonder(format!("cd {yol}\r").into_bytes());
                 }
-                let yol_str = cwd.to_string_lossy();
-                let kisaltilmis = if yol_str.chars().count() > 64 {
-                    let son: String = yol_str
-                        .chars()
-                        .rev()
-                        .take(60)
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .collect();
-                    format!("…{son}")
-                } else {
-                    yol_str.into_owned()
-                };
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new(&kisaltilmis)
-                                .size(11.5)
-                                .color(palet.soluk),
-                        )
-                        .frame(false),
-                    )
-                    .on_hover_text(kisayollar.ipucu(
-                        &format!(
-                            "{} — {}",
-                            cwd.display(),
-                            dil.metin("Dizin yolunu kopyala", "Copy directory path")
-                        ),
-                        Eylem::DizinYoluKopyala,
-                    ))
-                    .clicked()
-                {
-                    *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .small_button(dil.metin("Aç", "Open"))
-                        .on_hover_text(kisayollar.ipucu(
-                            dil.metin("Windows Gezgini'nde aç", "Open in File Explorer"),
-                            Eylem::GezgindeAc,
-                        ))
-                        .clicked()
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    let yazi = egui::TextStyle::Button.resolve(ui.style());
+                    let dugme_eni = |metin: &str| {
+                        ui.painter()
+                            .layout_no_wrap(metin.to_owned(), yazi.clone(), palet.soluk)
+                            .size()
+                            .x
+                            + 2.0 * ui.spacing().button_padding.x
+                            + ui.spacing().item_spacing.x
+                    };
+                    let (ac, kopyala, yazma) = (
+                        dil.metin("Aç", "Open"),
+                        dil.metin("Kopyala", "Copy"),
+                        dil.metin("Yazma Satırı", "Composer"),
+                    );
+                    // Üçü yan yana sığmıyorsa sağ tık menüsünde de bulunan ikisi çizilmez.
+                    let hepsi_sigar = dugme_eni(ac) + dugme_eni(kopyala) + dugme_eni(yazma)
+                        <= ui.available_width();
+                    if hepsi_sigar
+                        && ui
+                            .small_button(ac)
+                            .on_hover_text(kisayollar.ipucu(
+                                dil.metin("Windows Gezgini'nde aç", "Open in File Explorer"),
+                                Eylem::GezgindeAc,
+                            ))
+                            .clicked()
                     {
                         *eylem_cikti = Some(TuvalEylemi::GezgindeAc(cwd.to_path_buf()));
                     }
-                    if ui
-                        .small_button(dil.metin("Kopyala", "Copy"))
-                        .on_hover_text(kisayollar.ipucu(
-                            dil.metin("Dizin yolunu kopyala", "Copy directory path"),
-                            Eylem::DizinYoluKopyala,
-                        ))
-                        .clicked()
+                    if hepsi_sigar
+                        && ui
+                            .small_button(kopyala)
+                            .on_hover_text(kisayollar.ipucu(
+                                dil.metin("Dizin yolunu kopyala", "Copy directory path"),
+                                Eylem::DizinYoluKopyala,
+                            ))
+                            .clicked()
                     {
                         *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));
                     }
                     if ui
-                        .selectable_label(yazma_acik, dil.metin("Yazma Satırı", "Composer"))
+                        .selectable_label(yazma_acik, yazma)
                         .on_hover_text(kisayollar.ipucu(
                             dil.metin(
                                 "Alttaki çok satırlı yazma satırını aç ya da kapat",
@@ -1024,9 +1030,61 @@ fn yol_cubugunu_ciz(
                     {
                         *eylem_cikti = Some(TuvalEylemi::YazmaSatiriDegistir);
                     }
+                    // Düğmelerden artan yer yolundur; dar bölmede başından kısalır, hiç sığmazsa çizilmez.
+                    let yazi = egui::FontId::proportional(11.5);
+                    let Some(kisaltilmis) =
+                        sonunu_sigdir(&cwd.to_string_lossy(), ui.available_width(), |metin| {
+                            ui.painter()
+                                .layout_no_wrap(metin.to_owned(), yazi.clone(), palet.soluk)
+                                .size()
+                                .x
+                        })
+                    else {
+                        return;
+                    };
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(&kisaltilmis)
+                                        .size(11.5)
+                                        .color(palet.soluk),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text(kisayollar.ipucu(
+                                &format!(
+                                    "{} — {}",
+                                    cwd.display(),
+                                    dil.metin("Dizin yolunu kopyala", "Copy directory path")
+                                ),
+                                Eylem::DizinYoluKopyala,
+                            ))
+                            .clicked()
+                        {
+                            *eylem_cikti = Some(TuvalEylemi::YoluPanoyaAl(cwd.to_path_buf()));
+                        }
+                    });
                 });
             });
         });
+}
+
+#[cfg(test)]
+mod yol_sinamasi {
+    use super::*;
+
+    #[test]
+    fn yol_sonundan_sigdirilir() {
+        let olc = |m: &str| m.chars().count() as f32;
+        let sigdir = |genislik| sonunu_sigdir("C:\\iş\\ığdır", genislik, olc);
+        assert_eq!(sigdir(11.0).as_deref(), Some("C:\\iş\\ığdır"));
+        assert_eq!(sigdir(6.0).as_deref(), Some("…ığdır"));
+        assert_eq!(sigdir(5.0).as_deref(), Some("…ğdır"));
+        assert_eq!(sigdir(4.0), None);
+        assert_eq!(sigdir(-3.0), None);
+        assert_eq!(sonunu_sigdir("", 0.0, olc).as_deref(), Some(""));
+    }
 }
 
 #[cfg(test)]
