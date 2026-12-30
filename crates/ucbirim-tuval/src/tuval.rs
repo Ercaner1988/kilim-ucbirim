@@ -439,7 +439,7 @@ fn tekerlek_girdisini_al(ctx: &egui::Context, kapali: bool) -> Vec<KonumluTekerl
     if ctx.current_pass_index() != 0 {
         return Vec::new();
     }
-    let id = egui::Id::unique("tuval-onceki-isaretci");
+    let id = egui::Id::unique(("tuval-onceki-isaretci", ctx.viewport_id()));
     let onceki = ctx.data(|d| d.get_temp::<Pos2>(id));
     let kapali = kapali || egui::Popup::is_any_open(ctx);
     let (son, tekerlek) = ctx.input(|i| {

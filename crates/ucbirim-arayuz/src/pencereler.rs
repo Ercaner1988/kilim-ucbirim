@@ -271,6 +271,10 @@ pub fn buyruk_paleti_ciz(
                     Eylem::SekmeyiSagaTasi,
                 ),
                 satir(
+                    dil.metin("Sekmeyi Yeni Pencereye Taşı", "Move Tab to New Window"),
+                    Eylem::SekmeyiAyir,
+                ),
+                satir(
                     dil.metin("Önceki Sekme", "Previous Tab"),
                     Eylem::OncekiSekme,
                 ),

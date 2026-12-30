@@ -114,6 +114,12 @@ impl UcbirimUygulamasi {
         if self.sekmeler.len() > once {
             self.etkin_sekme = (once + kayit.etkin).min(self.sekmeler.len() - 1);
         }
+        for ek in &kayit.ekler {
+            let pencere = self.varsayilan_ek_pencere();
+            self.pencereye_gec_ic(Some(pencere));
+            self.kayitlilari_ac(ctx, ek);
+            self.pencereye_gec_ic(None);
+        }
     }
 
     fn dugum_kur(
@@ -248,11 +254,38 @@ impl UcbirimUygulamasi {
     /// Açılmamış kayıt ile açık sekmelerin birleşimi; Claude oturumları henüz işlenmemiştir.
     fn pencere_kaydi(&self, gizliler: bool) -> KayitliPencere {
         let mut kayit = self.hafiza.bekleyen.clone().unwrap_or_default();
-        let onceki = kayit.sekmeler.iter().filter(|s| !s.gizli).count();
-        let mut gorunur = onceki;
-        let gizli = self.gizli_sekmeler.iter().filter(|_| gizliler);
-        let hepsi = self.sekmeler.iter().enumerate().map(|(i, s)| (Some(i), s));
-        for (sira, sekme) in hepsi.chain(gizli.map(|s| (None, s))) {
+        let gizli = if gizliler {
+            &self.gizli_sekmeler[..]
+        } else {
+            &[]
+        };
+        self.sekmeleri_isle(&mut kayit, &self.sekmeler, self.etkin_sekme, gizli);
+        for (_, ic) in self.oteki_pencereler() {
+            let mut ek = KayitliPencere::default();
+            self.sekmeleri_isle(&mut ek, &ic.sekmeler, ic.etkin_sekme, &[]);
+            if !ek.sekmeler.is_empty() {
+                kayit.ekler.push(ek);
+            }
+        }
+        // Ana pencere kapatılmış, ek pencere sürüyorsa sonraki açılışta ana pencere o olur.
+        if kayit.sekmeler.iter().all(|s| s.gizli) && !kayit.ekler.is_empty() {
+            let ilk = kayit.ekler.remove(0);
+            kayit.etkin = ilk.etkin;
+            kayit.sekmeler.splice(0..0, ilk.sekmeler);
+        }
+        kayit
+    }
+
+    fn sekmeleri_isle(
+        &self,
+        kayit: &mut KayitliPencere,
+        sekmeler: &[Sekme],
+        etkin: usize,
+        gizli: &[Sekme],
+    ) {
+        let mut gorunur = kayit.sekmeler.iter().filter(|s| !s.gizli).count();
+        let hepsi = sekmeler.iter().enumerate().map(|(i, s)| (Some(i), s));
+        for (sira, sekme) in hepsi.chain(gizli.iter().map(|s| (None, s))) {
             let mut idler = Vec::new();
             let Some(kok) = sekme
                 .kok
@@ -261,7 +294,7 @@ impl UcbirimUygulamasi {
             else {
                 continue;
             };
-            if sira == Some(self.etkin_sekme) {
+            if sira == Some(etkin) {
                 kayit.etkin = gorunur;
             }
             gorunur += usize::from(sira.is_some());
@@ -274,7 +307,6 @@ impl UcbirimUygulamasi {
                 kok,
             });
         }
-        kayit
     }
 
     /// Sekmeleri arada bir arka planda kaydeder; ani kapanışta da geri gelsinler.
@@ -287,7 +319,8 @@ impl UcbirimUygulamasi {
             .son_kayit
             .is_some_and(|t| t.elapsed() < KAYIT_ARALIGI);
         // İkinci sahip varsa önceki yazım sürüyordur.
-        if erken || self.sekmeler.is_empty() || Arc::strong_count(depo) > 1 {
+        let bos = self.sekmeler.is_empty() && !self.baska_pencerede_sekme_var();
+        if erken || bos || Arc::strong_count(depo) > 1 {
             return;
         }
         let depo = Arc::clone(depo);
@@ -395,12 +428,14 @@ mod sinama {
                 sekme("sohbet", yaprak(gecici, Some(KIMLIK))),
                 gizli,
             ],
+            ekler: Vec::new(),
         }
     }
 
     /// Süreç numarası ve kabuğun verdiği başlık her açılışta değişir.
     fn sade(mut k: KayitliPencere) -> KayitliPencere {
-        for s in &mut k.sekmeler {
+        let ekler = k.ekler.iter_mut().flat_map(|e| &mut e.sekmeler);
+        for s in k.sekmeler.iter_mut().chain(ekler) {
             s.baslik = None;
             s.kok.her_bolmede(&mut |b| b.pid = None);
         }
@@ -431,6 +466,28 @@ mod sinama {
         }
         assert!(app.hafiza.uyuyanlar.is_empty());
         assert_ne!(app.sekmeler[1].gorunen_baslik(), "sohbet");
+        app.tum_sekmeleri_kapat();
+    }
+
+    #[test]
+    fn ek_pencereler_geri_gelir_ve_ana_pencere_kapaliysa_yerine_gecer() {
+        let ctx = Context::default();
+        let mut app = bos_uygulama(&ctx);
+        let mut kayit = ornek();
+        kayit.ekler = vec![KayitliPencere {
+            sekmeler: vec![sekme("öteki", yaprak(std::env::temp_dir(), None))],
+            ..Default::default()
+        }];
+        app.hafiza.bekleyen = Some(kayit.clone());
+        app.acilis_sekmeleri(&ctx, None);
+        assert_eq!((app.sekmeler.len(), app.ek_pencereler.len()), (2, 1));
+        assert_eq!(sade(app.pencere_kaydi(true)), sade(kayit.clone()));
+
+        app.pencerenin_sekmelerini_kapat();
+        let kalan = app.pencere_kaydi(true);
+        assert!(kalan.ekler.is_empty());
+        assert_eq!(kalan.sekmeler.len(), 2);
+        assert!(!kalan.sekmeler[0].gizli && kalan.sekmeler[1].gizli);
         app.tum_sekmeleri_kapat();
     }
 

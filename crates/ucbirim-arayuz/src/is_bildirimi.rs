@@ -37,17 +37,17 @@ impl UcbirimUygulamasi {
     /// Biten uzun işleri toplar. Kullanıcı sekmeye bakıyorsa susar; Kilim öndeyse pencere içinde,
     /// değilse tepsiden ve görev çubuğundan haber verir.
     pub(crate) fn biten_isleri_bildir(&mut self, ctx: &Context) {
-        let onde = ctx.input(|i| i.viewport().focused.unwrap_or(false));
-        let etkin = self.sekmeler.get(self.etkin_sekme).map(|s| s.id);
+        let odakli = self.odakli_pencere();
+        let bakilan = odakli.and_then(|(_, sekme)| sekme);
         let mut bitenler = Vec::new();
-        for sekme in self.sekmeler.iter().chain(&self.gizli_sekmeler) {
+        for (pencere, sekme) in self.pencereli_sekmeler() {
             let Some(kok) = &sekme.kok else { continue };
             let mut idler = Vec::new();
             kok.tum_id_ler(&mut idler);
             for bolme in idler.into_iter().filter_map(|id| kok.bul(id)) {
                 if let Some(is) = bolme.biten_isi_al() {
-                    if !(onde && etkin == Some(sekme.id)) {
-                        bitenler.push((sekme.id, sekme.gorunen_baslik(), is));
+                    if bakilan != Some(sekme.id) {
+                        bitenler.push((pencere, sekme.id, sekme.gorunen_baslik(), is));
                     }
                 } else if let Some(kalan) = bolme.is_haberine_kalan() {
                     ctx.request_repaint_after(kalan + Duration::from_millis(20));
@@ -57,29 +57,42 @@ impl UcbirimUygulamasi {
         if !self.ayar.is_bildirimi {
             return;
         }
-        for (id, sekme, is) in bitenler {
+        for (pencere, id, sekme, is) in bitenler {
             let (baslik, metin) = haber(&is, &sekme, self.ayar.arayuz_dili);
-            if onde {
-                self.bildir(format!("{baslik}: {metin}"));
+            if let Some((onde, _)) = odakli {
+                let metin = format!("{baslik}: {metin}");
+                match self.oteki_pencere(onde) {
+                    Some(ic) => ic.bildirim = Some((metin, Instant::now())),
+                    None => self.bildir(metin),
+                }
+                ctx.request_repaint();
                 continue;
             }
             if let Some(tepsi) = &self.tepsi {
                 tepsi.balon(baslik, &metin);
                 self.balon_sekmesi = Some(id);
             }
-            ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(
-                egui::UserAttentionType::Informational,
-            ));
+            let uyar = egui::UserAttentionType::Informational;
+            ctx.send_viewport_cmd_to(pencere, ViewportCommand::RequestUserAttention(uyar));
         }
     }
 
     /// Bildirime tıklandı: işin sekmesine geçer (gizliyse şeride alır) ve pencereyi öne getirir.
     pub(crate) fn balon_sekmesine_git(&mut self, ctx: &Context) {
         if let Some(id) = self.balon_sekmesi.take() {
+            let pencere = self
+                .pencereli_sekmeler()
+                .find_map(|(k, s)| (s.id == id).then_some(k));
             if let Some(i) = self.sekmeler.iter().position(|s| s.id == id) {
                 self.etkin_sekme = i;
             } else if let Some(i) = self.gizli_sekmeler.iter().position(|s| s.id == id) {
                 self.gizliyi_goster(i);
+            } else if let Some(k) = pencere
+                && let Some(ic) = self.oteki_pencere(k)
+            {
+                ic.etkin_sekme = ic.sekmeler.iter().position(|s| s.id == id).unwrap_or(0);
+                self.pencereyi_one_al(ctx, k);
+                return;
             }
         }
         self.pencereyi_goster(ctx);

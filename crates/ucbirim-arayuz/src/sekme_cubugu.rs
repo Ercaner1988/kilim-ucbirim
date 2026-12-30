@@ -2,7 +2,7 @@
 
 use egui::{
     Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Layout, Margin, Rect, Role,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, ViewportId, WidgetInfo, pos2, vec2,
 };
 use kilim_pencere::{Agirlik, PencereDenetimi, TasarimPaleti, piksele_yuvarla, yazi_tipi};
 use kilim_tema::{Boncuk, PencereDugmesi, boncuk_dugme, pencere_dugmesi};
@@ -63,6 +63,8 @@ pub enum SekmeEylemi {
     /// Gizli sekmeyi şeride alıp ona geçer.
     GizliyiGoster(usize),
     GizlileriGoster,
+    /// Sekmeyi oturumu sürerken başka pencereye alır; `None`: yeni pencere.
+    PencereyeAl(usize, Option<ViewportId>),
     AyarlarAc,
     BuyrukPaletiAc,
     HakkindaAc,
@@ -85,6 +87,8 @@ pub fn sekme_cubugunu_ciz(
     suruklenen_idx: &mut Option<usize>,
     kisayollar: &KisayolAyarlari,
     morpheus_basliklar: bool,
+    ortalar: &mut Vec<f32>,
+    pencereler: &[(ViewportId, String)],
 ) -> Option<SekmeEylemi> {
     let mut eylem: Option<SekmeEylemi> = None;
     let dil = ArayuzDili::baglamdan(ui.ctx());
@@ -122,6 +126,7 @@ pub fn sekme_cubugunu_ciz(
                         ui.horizontal_centered(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             let mut yeni_sira: Option<(usize, usize)> = None;
+                            ortalar.clear();
 
                             for (idx, sekme) in sekmeler.iter().enumerate() {
                                 let etkin_mi = idx == etkin;
@@ -153,6 +158,7 @@ pub fn sekme_cubugunu_ciz(
                                     ))
                                 };
                                 denetim.etkilesimli_ekle(cevap.rect);
+                                ortalar.push(cevap.rect.center().x);
                                 sekme_son_x = sekme_son_x.max(cevap.rect.right());
 
                                 if kapat_tiklandi || cevap.middle_clicked() {
@@ -233,6 +239,23 @@ pub fn sekme_cubugunu_ciz(
                                     {
                                         eylem = Some(SekmeEylemi::Gizle(idx));
                                         ui.close();
+                                    }
+                                    ui.separator();
+                                    let yeni =
+                                        dil.metin("Yeni Pencereye Taşı", "Move to New Window");
+                                    let yeni = kisayollar.ipucu(yeni, Eylem::SekmeyiAyir);
+                                    if ui.add_enabled(baska_var, egui::Button::new(yeni)).clicked()
+                                    {
+                                        eylem = Some(SekmeEylemi::PencereyeAl(idx, None));
+                                        ui.close();
+                                    }
+                                    for (kimlik, ad) in pencereler {
+                                        let tasi = dil.metin("Şu pencereye taşı", "Move to window");
+                                        if ui.button(format!("{tasi}: {ad}")).clicked() {
+                                            eylem =
+                                                Some(SekmeEylemi::PencereyeAl(idx, Some(*kimlik)));
+                                            ui.close();
+                                        }
                                     }
                                 });
                             }
@@ -393,6 +416,11 @@ fn sekme_kenarlik_rengi(secim: SekmeKenarlikRengi, palet: &TasarimPaleti) -> Col
     }
 }
 
+/// Kısayolun, çizilen pencerenin dizelgesini açtıran geçici imi.
+pub(crate) fn dizelge_istegi(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique(("kabuk-dizelgesi-ac", ctx.viewport_id()))
+}
+
 fn kabuk_acilir_menusu(
     ui: &mut Ui,
     profiller: &[KabukProfili],
@@ -411,10 +439,10 @@ fn kabuk_acilir_menusu(
         )
     });
 
-    let klavyeyle_ac = ui.ctx().data_mut(|d| {
-        d.remove_temp::<bool>(egui::Id::unique("kabuk-dizelgesi-ac"))
-            .unwrap_or(false)
-    });
+    let istek = dizelge_istegi(ui.ctx());
+    let klavyeyle_ac = ui
+        .ctx()
+        .data_mut(|d| d.remove_temp::<bool>(istek).unwrap_or(false));
     let popup = egui::Popup::menu(&dugme);
     let popup = if klavyeyle_ac {
         popup.open_memory(egui::SetOpenCommand::Bool(true))

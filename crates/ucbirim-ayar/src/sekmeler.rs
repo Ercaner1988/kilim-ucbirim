@@ -64,6 +64,9 @@ pub struct KayitliPencere {
     /// Etkin sekmenin görünür sekmeler içindeki sırası.
     pub etkin: usize,
     pub sekmeler: Vec<KayitliSekme>,
+    /// Sekmelerin taşındığı öteki pencereler; onların kendi `ekler`i boştur.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ekler: Vec<KayitliPencere>,
 }
 
 #[derive(Default)]
@@ -164,7 +167,19 @@ mod sinama {
         assert!(bos.sekmeler.is_empty());
         assert!(SekmeDeposu::ac_yoldan(&yol).unwrap().is_none());
 
+        let ek = KayitliPencere {
+            etkin: 0,
+            sekmeler: vec![KayitliSekme {
+                ozel_ad: None,
+                baslik: Some("öteki".into()),
+                gizli: false,
+                odak: 0,
+                kok: yaprak(r"C:\d", None),
+            }],
+            ekler: Vec::new(),
+        };
         let kayit = KayitliPencere {
+            ekler: vec![ek],
             etkin: 1,
             sekmeler: vec![KayitliSekme {
                 ozel_ad: Some("iş".into()),

@@ -1,6 +1,6 @@
 //! Pencere yapılandırma türleri, arka uç seçimi ve kapatma sözleşmesi.
 
-use egui::IconData;
+use egui::{IconData, ViewportBuilder};
 use kilim_tema::Varyant;
 use std::sync::Arc;
 
@@ -57,6 +57,34 @@ pub struct PencereYapilandirma {
     pub wgpu_arka_uc: WgpuArkaUc,
     pub dugme_stili: PencereDugmeStili,
     pub simge: Option<Arc<IconData>>,
+}
+
+impl PencereYapilandirma {
+    /// Bu yapılandırmanın `baslik` başlıklı penceresi.
+    pub(crate) fn gorunum(&self, baslik: &str) -> ViewportBuilder {
+        let mut viewport = ViewportBuilder::default()
+            .with_title(baslik)
+            .with_inner_size(self.baslangic_boyutu)
+            .with_min_inner_size(self.min_boyut)
+            .with_decorations(true)
+            .with_resizable(true)
+            .with_taskbar(self.gorev_cubugunda)
+            .with_transparent(false);
+        // Bırakılan dosyaları `win32` alır (bkz. `birakma`).
+        if cfg!(windows) {
+            viewport = viewport.with_drag_and_drop(false);
+        }
+        if let Some(max_b) = self.max_boyut {
+            viewport = viewport.with_max_inner_size(max_b);
+        }
+        if self.her_zaman_ustte {
+            viewport = viewport.with_always_on_top();
+        }
+        if let Some(simge) = &self.simge {
+            viewport = viewport.with_icon(simge.clone());
+        }
+        viewport
+    }
 }
 
 impl Default for PencereYapilandirma {

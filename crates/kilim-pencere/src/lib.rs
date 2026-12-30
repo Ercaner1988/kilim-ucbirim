@@ -14,7 +14,7 @@ pub mod win32;
 
 pub use ayar::{KapatmaKarari, PencereDugmeStili, PencereYapilandirma, WgpuArkaUc};
 pub use birakma::{Birakilanlar, birakilanlari_al};
-pub use cerceve::{KilimCerceve, KilimUygulama, PencereDenetimi};
+pub use cerceve::{EkPencere, KilimCerceve, KilimUygulama, PencereDenetimi};
 pub use dugmeler::{
     BaslikTusuDurumu, DUGME_GENISLIK, DugmeBolgeleri, PencereTusu, baslik_dili_ingilizce,
 };
@@ -28,8 +28,6 @@ pub use tasarim::{
 pub use tepsi::{Tepsi, TepsiOlayi};
 pub use wgpu_kur::{bagdastirici_ozeti, wgpu_yapilandirmasi};
 
-use eframe::egui::ViewportBuilder;
-
 /// Ortak Kilim penceresini `eframe` + `wgpu` (DirectX 12) üzerinde başlatır.
 ///
 /// # Hatalar
@@ -39,29 +37,6 @@ where
     A: KilimUygulama + 'static,
     F: FnOnce(&eframe::CreationContext<'_>, &PencereYapilandirma) -> A + 'static,
 {
-    let mut viewport = ViewportBuilder::default()
-        .with_title(ayar.baslik.clone())
-        .with_inner_size(ayar.baslangic_boyutu)
-        .with_min_inner_size(ayar.min_boyut)
-        .with_decorations(true)
-        .with_resizable(true)
-        .with_taskbar(ayar.gorev_cubugunda)
-        .with_transparent(false);
-    // Bırakılan dosyaları `win32` alır (bkz. `birakma`).
-    if cfg!(windows) {
-        viewport = viewport.with_drag_and_drop(false);
-    }
-
-    if let Some(max_b) = ayar.max_boyut {
-        viewport = viewport.with_max_inner_size(max_b);
-    }
-    if ayar.her_zaman_ustte {
-        viewport = viewport.with_always_on_top();
-    }
-    if let Some(simge) = &ayar.simge {
-        viewport = viewport.with_icon(simge.clone());
-    }
-
     let secenekler = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: wgpu_yapilandirmasi(ayar.wgpu_arka_uc),
@@ -71,7 +46,7 @@ where
         // Uçbirimde düz Ctrl+C/Ctrl+V kabuğa gider; pano kısayolları uygulama
         // düzeyinde Ctrl+Shift+C/V ile çözümlenir (Alacritty varsayılanı).
         clipboard_shortcuts: false,
-        viewport,
+        viewport: ayar.gorunum(&ayar.baslik),
         ..Default::default()
     };
 
