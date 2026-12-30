@@ -138,6 +138,8 @@ pub struct Ayarlar {
     pub tek_pencere: bool,
     /// Kapanan pencerenin sekmeleri ve Claude Code oturumları sonraki açılışta geri gelsin mi?
     pub sekmeleri_geri_ac: bool,
+    /// 30 saniyeden uzun süren iş bitince, sekmesine bakılmıyorsa haber verilsin mi?
+    pub is_bildirimi: bool,
     pub ozel_kabuklar: Vec<OzelKabuk>,
     pub kisayollar: KisayolAyarlari,
 }
@@ -169,6 +171,7 @@ impl Default for Ayarlar {
             kapatinca_tepsiye: false,
             tek_pencere: true,
             sekmeleri_geri_ac: true,
+            is_bildirimi: true,
             ozel_kabuklar: Vec::new(),
             kisayollar: KisayolAyarlari::default(),
         }

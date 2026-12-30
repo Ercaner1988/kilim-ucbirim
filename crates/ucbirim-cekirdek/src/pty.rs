@@ -1,6 +1,7 @@
 //! `alacritty_terminal` + Windows ConPTY oturumu, OSC 7 / 9;9 dizin izleme ve
 //! tepkisel `egui` uyandırma döngüsü (`unwrap()` yok).
 
+use crate::is_takibi::{BitenIs, IsTakibi, istemdeki_komut};
 use crate::kabuk::{KabukProfili, KabukTuru};
 use crate::osc::{OscTarayici, baslik_kisalt, basliktan_dizin_adayi};
 use alacritty_terminal::event::{Event, EventListener, OnResize, WindowSize};
@@ -72,6 +73,7 @@ pub struct UcbirimVekili {
     tx: PtyGonderici,
     pano_yaz: Arc<Mutex<Option<String>>>,
     zil_ani: Arc<Mutex<Option<Instant>>>,
+    isler: Arc<Mutex<IsTakibi>>,
     /// Ham PTY çıktısının sınırlı son kopyası (yerel köprü okur).
     cikti: Arc<Mutex<CiktiTamponu>>,
 }
@@ -89,6 +91,7 @@ impl UcbirimVekili {
             tx: Arc::new(Mutex::new(None)),
             pano_yaz: Arc::new(Mutex::new(None)),
             zil_ani: Arc::new(Mutex::new(None)),
+            isler: Arc::default(),
             cikti: Arc::new(Mutex::new(CiktiTamponu::yeni(KOPRU_CIKTI_BAYT))),
         }
     }
@@ -96,6 +99,12 @@ impl UcbirimVekili {
     /// Bayrağı yalnız çizim indirir; çizilmeyen (gizli) sekmenin kapanışı ona takılmasın.
     fn kapandi(&self) {
         self.kapatildi.store(true, Ordering::Release);
+        self.ctx.request_repaint();
+    }
+
+    /// Uzun iş bitti: çizilmeyen (gizli) sekme de arayüzü uyandırsın. Durulma süresini arayüz
+    /// bekler; buradan istenen gecikmeli çizimi egui, bekleyen hemen çizim varken atar.
+    fn is_bitti(&self) {
         self.ctx.request_repaint();
     }
 
@@ -111,6 +120,9 @@ impl EventListener for UcbirimVekili {
         match event {
             Event::Wakeup => self.uyandir(),
             Event::Title(t) => {
+                if self.isler.lock().baslik(&t, Instant::now()) {
+                    self.is_bitti();
+                }
                 // Ayrıştırıcı bu olayı `Term` kilidi altında gönderir; `is_dir` burada değil,
                 // `pty_oku` kilidi bıraktıktan sonra yapılır.
                 if let Some(aday) = basliktan_dizin_adayi(&t) {
@@ -356,6 +368,26 @@ impl BolmeOturumu {
             *kilit = None;
         }
         false
+    }
+
+    /// Kullanıcı Enter'a basıyor: istemde yazılı komut varsa süresi izlenir. Enter'dan önce çağrılır.
+    pub fn komut_izle(&self) {
+        if let Some(komut) = istemdeki_komut(&*self.term.lock()).filter(|k| !k.is_empty()) {
+            self.vekil
+                .isler
+                .lock()
+                .komut_basladi(&komut, Instant::now());
+        }
+    }
+
+    /// Biten uzun işin haberi olgunlaşana dek kalan süre; beklenen haber yoksa `None`.
+    pub fn is_haberine_kalan(&self) -> Option<Duration> {
+        self.vekil.isler.lock().kalan_durulma(Instant::now())
+    }
+
+    /// Biten ve haber verilmeyi bekleyen uzun iş; bir kez döner.
+    pub fn biten_isi_al(&self) -> Option<BitenIs> {
+        self.vekil.isler.lock().al(Instant::now())
     }
 
     /// PTY'ye ham UTF-8 veya VT kaçış baytları gönderir.
@@ -666,10 +698,18 @@ fn pty_oku<P: EventedReadWrite>(
         }
     }
 
+    let is_bitti = kilit.as_ref().is_some_and(|t| {
+        let mut isler = vekil.isler.lock();
+        isler.komut_suruyor() && isler.cikti_geldi(istemdeki_komut(&**t).as_deref(), Instant::now())
+    });
+
     // Dosya sistemi yoklaması (`is_dir`) kilit ve kiralama bırakıldıktan sonra: yavaş ya da
     // bağlı olmayan bir sürücüdeki yol arayüzün çizimini bekletmesin.
     drop(kilit);
     drop(kiralama);
+    if is_bitti {
+        vekil.is_bitti();
+    }
     let baslik_adayi = vekil.baslik_dizin_adayi.lock().take();
     if let Some(dizin) = dizin_adaylari
         .into_iter()
@@ -743,6 +783,41 @@ pub fn nokta_sinirla(
 #[cfg(test)]
 mod sinama {
     use super::*;
+
+    #[test]
+    fn kabuk_komutunun_suresi_istem_donunce_olculur() {
+        for (id, bekleme) in [
+            ("powershell", "Start-Sleep 2"),
+            ("cmd", "ping -n 3 127.0.0.1"),
+        ] {
+            let kabuk = crate::kabuk::kurulu_kabuklari_algila(&[], Some(id))
+                .into_iter()
+                .find(|p| p.id == id)
+                .unwrap();
+            let boyut = pencere_boyutu(100, 24, 8.0, 16.0);
+            let dizin = std::env::temp_dir();
+            let oturum =
+                BolmeOturumu::yeni(1, kabuk, dizin, boyut, 1000, Context::default()).unwrap();
+            let bekle = |kosul: &dyn Fn() -> bool| {
+                let bas = Instant::now();
+                while !kosul() && bas.elapsed() < Duration::from_secs(20) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                assert!(kosul(), "{id}");
+            };
+            let istemde =
+                |komut: &str| istemdeki_komut(&*oturum.term.lock()).as_deref() == Some(komut);
+            bekle(&|| istemde(""));
+            oturum.yazi_gonder(bekleme.as_bytes().to_vec());
+            bekle(&|| istemde(bekleme));
+            oturum.komut_izle();
+            oturum.yazi_gonder(&b"\r"[..]);
+            bekle(&|| oturum.vekil.isler.lock().son_biten().is_some());
+            let isler = oturum.vekil.isler.lock();
+            let is = isler.son_biten().unwrap();
+            assert!(is.sure > Duration::from_millis(1500), "{id} {is:?}");
+        }
+    }
 
     #[test]
     fn conpty_oturumu_baslar_ve_komut_yazar() {

@@ -109,6 +109,7 @@ impl UcbirimUygulamasi {
     pub(crate) fn tepsi_olayi(&mut self, ctx: &Context, olay: TepsiOlayi) {
         match olay {
             TepsiOlayi::Tik | TepsiOlayi::Oge(0) => self.pencereyi_goster(ctx),
+            TepsiOlayi::Balon => self.balon_sekmesine_git(ctx),
             TepsiOlayi::Oge(1) => {
                 let (profil, dizin) = (self.varsayilan_profil(), self.etkin_dizin());
                 self.yeni_sekme_ac(ctx, profil, dizin);
@@ -300,6 +301,7 @@ impl UcbirimUygulamasi {
             .chain(&self.gizli_sekmeler)
             .find_map(|s| s.kok.as_ref()?.bul(id))
         {
+            b.komut_izle();
             b.yazi_gonder(&b"\r"[..]);
         }
     }
@@ -333,6 +335,7 @@ impl UcbirimUygulamasi {
         self.devralmalari_ac(ctx);
         self.istenen_sekmeleri_ac(ctx);
         self.cikan_sekmeleri_temizle(ctx);
+        self.biten_isleri_bildir(ctx);
         self.kopru_durumunu_esitle();
         self.bekleyen_enteri_gonder(ctx);
         self.uyuyan_claudelari_surdur(ctx);

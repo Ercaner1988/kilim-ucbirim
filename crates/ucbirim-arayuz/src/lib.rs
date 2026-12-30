@@ -3,6 +3,7 @@
 mod claude_oturumu;
 mod devralma;
 mod geri_ac;
+mod is_bildirimi;
 mod klavye;
 pub mod kopru;
 mod pano_gorseli;
@@ -178,6 +179,8 @@ pub struct UcbirimUygulamasi {
     bekleyen_enter: Option<(u64, Instant)>,
     bildirim: Option<(String, Instant)>,
     tepsi: Option<Tepsi>,
+    /// Son tepsi bildiriminin anlattığı sekme; tıklanınca ona geçilir.
+    balon_sekmesi: Option<u64>,
     /// Tepsi menüsünün yazıldığı dil; dil değişince menü yenilenir.
     tepsi_dili: Option<ArayuzDili>,
     /// Kurulamayan tepsi her karede yeniden denenmesin.
@@ -243,6 +246,7 @@ impl UcbirimUygulamasi {
             bekleyen_enter: None,
             bildirim: None,
             tepsi: None,
+            balon_sekmesi: None,
             tepsi_dili: None,
             tepsi_denendi: false,
             cikis_istendi: false,
@@ -789,6 +793,9 @@ impl UcbirimUygulamasi {
         if !baytlar.is_empty()
             && let Some(b) = self.etkin_bolme_mut()
         {
+            if baytlar.contains(&b'\r') {
+                b.komut_izle();
+            }
             b.yazi_gonder(baytlar);
             self.imlec.sifirla();
         }
