@@ -99,6 +99,9 @@ impl IsTakibi {
 
     fn bitir(&mut self, bas: Instant, an: Instant, claude: bool, program: Option<String>) -> bool {
         let sure = an.duration_since(bas);
+        if sure < UZUN_IS && self.kalan_durulma(an).is_some() {
+            return false; // Haberi bekleyen uzun işin üstüne yazılmaz.
+        }
         // Kısa iş de saklanır: durulmadan yeniden başlayan uzun işin baştaki parçası olabilir.
         self.biten = Some((
             an,
@@ -150,8 +153,15 @@ fn istemden_sonra(satir: &str) -> Option<&str> {
         }
     }
     // Git Bash istemi ayrı satırda yalnız `$ `, WSL'de `ali@pc:~$ ` biçimindedir.
-    let (istem, kalan) = satir.split_once("$ ")?;
-    (istem.is_empty() || istem.contains('@') && istem.contains(':')).then_some(kalan)
+    let kimlikli = |istem: &str| istem.contains('@') && istem.contains(':');
+    if let Some((istem, kalan)) = satir.split_once("$ ")
+        && (istem.is_empty() || kimlikli(istem))
+    {
+        return Some(kalan);
+    }
+    // Kök kullanıcı: `root@pc:~# `. Yalnız `# ` Markdown başlığı da olabilir, sayılmaz.
+    let (istem, kalan) = satir.split_once("# ")?;
+    kimlikli(istem).then_some(kalan)
 }
 
 /// İmleç kabuk istemindeyse isteme yazılmış komut (boş olabilir).
@@ -216,6 +226,15 @@ mod sinama {
         assert!(!i.cikti_geldi(Some(""), t + sn(2)));
         assert_eq!(i.kalan_durulma(t + sn(2)), None);
         assert_eq!(i.al(t + sn(9)), None);
+
+        // Uzun işin haberi beklerken biten kısa iş onu silmez.
+        i.komut_basladi("uzun", t);
+        assert!(!i.cikti_geldi(None, t));
+        assert!(i.cikti_geldi(Some(""), t + sn(33)));
+        i.komut_basladi("kisa", t + sn(33));
+        assert!(!i.cikti_geldi(None, t + sn(33)));
+        assert!(!i.cikti_geldi(Some(""), t + sn(34)));
+        assert_eq!(i.al(t + sn(35)).unwrap().sure, sn(33));
         assert_eq!(program_adi("$env:ANAHTAR='gizli'; x"), None);
     }
 
@@ -227,10 +246,19 @@ mod sinama {
             (r"C:\iş>dir", "dir"),
             ("$ ls", "ls"),
             ("ali@pc:~/iş$ ", ""),
+            ("root@pc:~# make", "make"),
         ] {
             assert_eq!(istemden_sonra(satir), Some(kalan), "{satir}");
         }
-        for satir in ["", "> ", ">>> x", "a -> b", "fiyat 5$ oldu", "❯ yaz"] {
+        for satir in [
+            "",
+            "> ",
+            ">>> x",
+            "a -> b",
+            "fiyat 5$ oldu",
+            "# baslik",
+            "❯ yaz",
+        ] {
             assert_eq!(istemden_sonra(satir), None, "{satir}");
         }
     }

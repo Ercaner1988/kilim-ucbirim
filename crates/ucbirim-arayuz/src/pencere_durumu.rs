@@ -3,7 +3,8 @@
 use super::*;
 
 /// Köşeli yapıştırmadan sonra Enter bu kadar bekletilir: CLI'lar yapıştırmayı ayrı bir okumada
-/// işler, hemen ardından gelen Enter'ı yapıştırmanın parçası sayıp göndermeyebilir.
+/// işler, hemen ardından gelen Enter'ı yapıştırmanın parçası sayıp göndermeyebilir. Kabukta da
+/// iş takibi, komutu ekranda görebilsin diye beklenir.
 const ENTER_GECIKMESI: Duration = Duration::from_millis(150);
 const BILDIRIM_SURESI: Duration = Duration::from_millis(1600);
 
@@ -317,12 +318,7 @@ impl UcbirimUygulamasi {
         if !enter {
             return;
         }
-        let bekleme = if koseli {
-            ENTER_GECIKMESI
-        } else {
-            Duration::ZERO
-        };
-        self.bekleyen_enter = Some((id, Instant::now() + bekleme));
+        self.bekleyen_enter = Some((id, Instant::now() + ENTER_GECIKMESI));
         self.bekleyen_enteri_gonder(ctx);
     }
 
