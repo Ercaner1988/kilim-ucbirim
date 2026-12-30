@@ -130,6 +130,11 @@ pub fn sekme_cubugunu_ciz(
 
                             for (idx, sekme) in sekmeler.iter().enumerate() {
                                 let etkin_mi = idx == etkin;
+                                // Tutulan sekmenin kendisi imleçte gezer; yeri şeritte soluk kalır.
+                                let opaklik = ui.opacity();
+                                if *suruklenen_idx == Some(idx) {
+                                    ui.set_opacity(opaklik * 0.4);
+                                }
                                 let (cevap, kapat_tiklandi) = tek_sekme_ciz(
                                     ui,
                                     sekme,
@@ -144,6 +149,7 @@ pub fn sekme_cubugunu_ciz(
                                     dil,
                                     morpheus.then_some(&aile),
                                 );
+                                ui.set_opacity(opaklik);
                                 let cevap = if idx < 9 {
                                     cevap.on_hover_text(kisayollar.ipucu(
                                         dil.metin("Sekmeye geç", "Go to tab"),
@@ -403,6 +409,63 @@ fn tek_sekme_ciz(ui: &mut Ui, sekme: &Sekme, idx: usize, etkin: bool, genislik: 
     }
     let _ = idx;
     (cevap.on_hover_cursor(CursorIcon::Default), kapat_tiklandi)
+}
+
+/// Sürüklenirken imleci izleyen sekme; `sonuc` bırakılınca ne olacağını söyler.
+pub(crate) fn tasinan_sekmeyi_ciz(
+    ui: &Ui,
+    baslik: &str,
+    tur: KabukTuru,
+    sonuc: &str,
+    kenarlik: SekmeKenarlikRengi,
+    palet: &TasarimPaleti,
+) {
+    let r = ui.ctx().content_rect();
+    let p = ui.painter().with_clip_rect(r);
+    let kenarlik = sekme_kenarlik_rengi(kenarlik, palet);
+    p.rect_filled(r, 0, palet.yuzey);
+    p.rect_filled(
+        Rect::from_min_size(r.min, vec2(r.width(), 3.5)),
+        0,
+        kenarlik,
+    );
+    p.rect_stroke(r, 0, Stroke::new(1.6, kenarlik), StrokeKind::Inside);
+    let y = r.top() + 20.0;
+    let rozet = Rect::from_center_size(pos2(r.left() + 20.0, y), vec2(22.0, 16.0));
+    let renk = kabuk_rozet_rengi(tur, palet);
+    p.rect_filled(rozet, 3, renk.gamma_multiply(0.22));
+    p.text(
+        rozet.center(),
+        Align2::CENTER_CENTER,
+        tur.rozet(),
+        FontId::monospace(9.5),
+        palet.murekkep,
+    );
+    let yazi = p.with_clip_rect(r.shrink(6.0));
+    for (yer, metin, punto, agirlik, renk) in [
+        (
+            pos2(rozet.right() + 6.0, y),
+            baslik,
+            12.5,
+            Agirlik::YariKalin,
+            palet.murekkep,
+        ),
+        (
+            pos2(r.left() + 9.0, r.bottom() - 13.0),
+            sonuc,
+            11.5,
+            Agirlik::Normal,
+            palet.soluk,
+        ),
+    ] {
+        yazi.text(
+            yer,
+            Align2::LEFT_CENTER,
+            metin,
+            yazi_tipi(punto, agirlik),
+            renk,
+        );
+    }
 }
 
 fn sekme_kenarlik_rengi(secim: SekmeKenarlikRengi, palet: &TasarimPaleti) -> Color32 {

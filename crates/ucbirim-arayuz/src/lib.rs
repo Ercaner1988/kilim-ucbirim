@@ -208,6 +208,7 @@ pub struct UcbirimUygulamasi {
     gizlenen: std::collections::HashSet<ViewportId>,
     /// Sürüklenen sekmenin çıktığı pencere ve bırakılırsa gideceği yer.
     birakma: Option<(ViewportId, BirakmaHedefi)>,
+    tasinan: Option<cok_pencere::TasinanSekme>,
 }
 
 impl UcbirimUygulamasi {
@@ -279,6 +280,7 @@ impl UcbirimUygulamasi {
             odak_sirasi: Vec::new(),
             gizlenen: Default::default(),
             birakma: None,
+            tasinan: None,
         }
     }
 

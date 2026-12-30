@@ -11,6 +11,15 @@ use egui::{Pos2, Rect, Vec2, ViewportId, pos2};
 const EK_PENCERE_BOYUTU: Vec2 = vec2(1000.0, 640.0);
 /// Sekme şeridin bu kadar altına bırakılırsa ayrı pencere olur; küçük el kaymaları sayılmaz.
 const KOPARMA_PAYI: f32 = 60.0;
+const TASINAN_BOYUTU: Vec2 = vec2(224.0, 56.0);
+
+/// İmleçte gezen sekme. Pencerelerin dışında da görünsün diye kendi küçük penceresinde çizilir.
+pub(crate) struct TasinanSekme {
+    baslik: String,
+    tur: ucbirim_cekirdek::KabukTuru,
+    /// İmlecin yeri (mantıksal px, ekran düzleminde).
+    imlec: Pos2,
+}
 
 macro_rules! pencere_ici {
     ($($alan:ident: $tur:ty),* $(,)?) => {
@@ -329,13 +338,74 @@ impl UcbirimUygulamasi {
             .map(|n| self.birakma_hedefi(ctx, n, serit_alti));
         // İmleç pencere dışındayken konumu yitirilebilir: son bilinen hedef geçerli kalır.
         let hedef = hedef.or(self.birakma.map(|(_, h)| h));
-        if self.suruklenen_sekme.is_some() {
+        if let Some(idx) = self.suruklenen_sekme {
             self.birakma = hedef.map(|h| (burasi, h));
+            self.tasinani_guncelle(ctx, idx);
         } else if let Some(idx) = onceki {
             self.birakma = None;
+            self.tasinan = None;
             self.sekmeyi_birak(ctx, idx, hedef.unwrap_or(BirakmaHedefi::Yok));
             ctx.request_repaint_of(ViewportId::ROOT);
         }
+    }
+
+    fn tasinani_guncelle(&mut self, ctx: &Context, idx: usize) {
+        let (Some(sekme), Some(kendi), Some(nokta)) = (
+            self.sekmeler.get(idx),
+            piksel_alani(ctx, ctx.viewport_id()),
+            ctx.input(|i| i.pointer.latest_pos()),
+        ) else {
+            return;
+        };
+        let imlec = kendi.min / ctx.pixels_per_point() + nokta.to_vec2();
+        if self.tasinan.as_ref().is_none_or(|t| t.imlec != imlec) {
+            ctx.request_repaint_of(ViewportId::ROOT);
+        }
+        self.tasinan = Some(TasinanSekme {
+            baslik: sekme.gorunen_baslik(),
+            tur: sekme.etkin_kabuk_turu(),
+            imlec,
+        });
+    }
+
+    /// Tutulan sekmeyi imlecin yanında gösterir. Ana pencere çizilirken çağrılır.
+    fn tasinan_sekmeyi_goster(&mut self, ctx: &Context, palet: &TasarimPaleti) {
+        // Sürüklemenin başladığı pencere kapandıysa düğmenin bırakıldığı oradan öğrenilemez.
+        let suruyor = self.birakma.is_some_and(|(k, _)| {
+            k == ViewportId::ROOT || self.ek_pencereler.iter().any(|p| p.tanim.kimlik == k)
+        });
+        if !suruyor {
+            self.birakma = None;
+            self.tasinan = None;
+        }
+        let (Some(t), Some((_, hedef))) = (&self.tasinan, self.birakma) else {
+            return;
+        };
+        let dil = self.ayar.arayuz_dili;
+        let sonuc = match hedef {
+            BirakmaHedefi::Yok => dil.metin("Bu pencerede kalır", "Stays in this window"),
+            BirakmaHedefi::Yeni(_) => dil.metin("Yeni pencere olur", "Opens a new window"),
+            BirakmaHedefi::Pencere(..) => dil.metin("Bu pencereye geçer", "Moves to this window"),
+        };
+        let mut pencere = egui::ViewportBuilder::default()
+            .with_title("Kilim Uçbirim: taşınan sekme")
+            .with_position(t.imlec + vec2(12.0, 14.0))
+            .with_inner_size(TASINAN_BOYUTU)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_has_shadow(false)
+            .with_taskbar(false)
+            .with_active(false)
+            .with_mouse_passthrough(true)
+            .with_always_on_top();
+        if cfg!(windows) {
+            pencere = pencere.with_drag_and_drop(false);
+        }
+        let kimlik = ViewportId::from_hash_of("kilim-ucbirim-tasinan");
+        ctx.show_viewport_immediate(kimlik, pencere, |ui, _| {
+            let kenarlik = self.ayar.sekme_kenarlik_rengi;
+            sekme_cubugu::tasinan_sekmeyi_ciz(ui, &t.baslik, t.tur, sonuc, kenarlik, palet);
+        });
     }
 
     fn sekmeyi_birak(&mut self, ctx: &Context, idx: usize, hedef: BirakmaHedefi) {
@@ -356,43 +426,24 @@ impl UcbirimUygulamasi {
         }
     }
 
-    /// Sürüklenen sekmenin gideceği pencereyi çerçeveler, ayrı pencere olacaksa imleçte söyler.
-    pub(crate) fn birakma_isaretini_ciz(&self, ctx: &Context, palet: &TasarimPaleti) {
-        let Some((kaynak, hedef)) = self.birakma else {
+    /// Sürüklenen sekmeyi imleçte gösterir, gideceği pencereyi çerçeveler.
+    pub(crate) fn birakma_isaretini_ciz(&mut self, ctx: &Context, palet: &TasarimPaleti) {
+        let burasi = ctx.viewport_id();
+        if burasi == ViewportId::ROOT {
+            self.tasinan_sekmeyi_goster(ctx, palet);
+        }
+        let Some((_, BirakmaHedefi::Pencere(hedef, _))) = self.birakma else {
             return;
         };
-        let burasi = ctx.viewport_id();
+        if hedef != burasi {
+            return;
+        }
         let boya = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,
             egui::Id::unique("ucbirim-birakma"),
         ));
-        match hedef {
-            BirakmaHedefi::Pencere(k, _) if k == burasi => {
-                let cizgi = egui::Stroke::new(4.0, palet.vurgu);
-                boya.rect_stroke(ctx.content_rect(), 6, cizgi, egui::StrokeKind::Inside);
-            }
-            BirakmaHedefi::Yeni(_) if kaynak == burasi => {
-                let Some(uc) = ctx.input(|i| i.pointer.latest_pos()) else {
-                    return;
-                };
-                let metin = self.ayar.arayuz_dili.metin("Yeni pencere", "New window");
-                let yazi = boya.layout_no_wrap(
-                    metin.into(),
-                    egui::FontId::proportional(12.5),
-                    palet.murekkep,
-                );
-                let kutu = Rect::from_min_size(uc + vec2(14.0, 14.0), yazi.size()).expand(6.0);
-                boya.rect(
-                    kutu,
-                    6,
-                    palet.yuzey,
-                    egui::Stroke::new(1.0, palet.vurgu),
-                    egui::StrokeKind::Outside,
-                );
-                boya.galley(kutu.min + vec2(6.0, 6.0), yazi, palet.murekkep);
-            }
-            _ => {}
-        }
+        let cizgi = egui::Stroke::new(4.0, palet.vurgu);
+        boya.rect_stroke(ctx.content_rect(), 6, cizgi, egui::StrokeKind::Inside);
     }
 }
 
