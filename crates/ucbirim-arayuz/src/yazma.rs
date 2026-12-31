@@ -2,6 +2,7 @@
 //! metin oraya, imlecin bulunduğu yere (orada yazı varsa arkasına) işlenir.
 
 use crate::dikte::{Dikte, Gorunum};
+use egui::text::{CCursor, CCursorRange};
 use egui::{
     Event, Frame, Key, Margin, Modifiers, Panel, Rect, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
@@ -27,6 +28,8 @@ pub(crate) struct YazmaSatiri {
     /// Son çizimde klavye odağı burada mıydı?
     pub(crate) odakta: bool,
     odak_iste: bool,
+    /// Eklenen metnin arkasından yazılsın diye sonraki çizimde imleç sona alınır.
+    imlec_sona: bool,
     /// Son çizimdeki panel yüksekliği; bildirim bunun üstünde durur.
     pub(crate) yukseklik: f32,
     /// Son çizimdeki yeri; üstüne bırakılan dosya kutuya girer.
@@ -71,6 +74,7 @@ impl YazmaSatiri {
         }
         self.taslak.push_str(yollar);
         self.taslak.push(' ');
+        self.imlec_sona = true;
         self.odaklan();
     }
 
@@ -167,6 +171,13 @@ impl YazmaSatiri {
                                     .desired_rows(2)
                                     .lock_focus(true),
                             );
+                            if std::mem::take(&mut self.imlec_sona) {
+                                let son = CCursor::new(self.taslak.chars().count());
+                                let mut durum =
+                                    TextEdit::load_state(ui.ctx(), yanit.id).unwrap_or_default();
+                                durum.cursor.set_char_range(Some(CCursorRange::one(son)));
+                                durum.store(ui.ctx(), yanit.id);
+                            }
                             if std::mem::take(&mut self.odak_iste) {
                                 yanit.request_focus();
                             }
@@ -249,6 +260,31 @@ mod sinama {
         assert_eq!(y.olay(enter.clone()), Ok(enter));
         assert_eq!(y.olay(bas(Key::C, Modifiers::CTRL)), Ok(Event::Copy));
         assert_eq!(y.olay(bas(Key::Escape, Modifiers::NONE)), Err(None));
+    }
+
+    #[test]
+    fn eklenen_metnin_arkasindan_yazilir() {
+        let ctx = egui::Context::default();
+        let mut y = YazmaSatiri {
+            taslak: "önce".into(),
+            ..Default::default()
+        };
+        let kare = |y: &mut YazmaSatiri, events: Vec<Event>| {
+            let girdi = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(girdi, |ui| {
+                let palet = TasarimPaleti::baglamdan(ui.ctx());
+                y.ciz(ui, &palet, &Ayarlar::default());
+            })
+            .textures_delta
+            .clear();
+        };
+        y.sona_ekle("söylenen söz.");
+        kare(&mut y, vec![]);
+        kare(&mut y, vec![Event::Text("X".into())]);
+        assert_eq!(y.taslak, "önce söylenen söz. X");
     }
 
     #[test]

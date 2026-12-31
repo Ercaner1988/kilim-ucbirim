@@ -400,6 +400,8 @@ fn iste(mut akis: TcpStream, wav: &[u8], dil: ArayuzDili) -> std::io::Result<Str
     for (ad, deger) in [
         ("language", kod),
         ("prompt", ipucu),
+        // Emin olamadığı kaydı baştan denemesin; bekleme süresi öngörülebilir kalsın.
+        ("temperature_inc", "0.0"),
         ("response_format", "json"),
     ] {
         write!(
@@ -440,6 +442,10 @@ fn yaniti_coz(yanit: &[u8]) -> Option<String> {
     }
     let json: serde_json::Value = serde_json::from_slice(&yanit[bol + 4..]).ok()?;
     let metin = json.get("text")?.as_str()?;
+    // Gürültüden "." gibi sözsüz metin çıkabilir.
+    if !metin.contains(char::is_alphanumeric) {
+        return Some(String::new());
+    }
     Some(metin.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
@@ -479,6 +485,8 @@ mod sinama {
             yaniti_coz(iyi.as_bytes()).as_deref(),
             Some("Kilim'i aç, çöz.")
         );
+        let gurultu = b"HTTP/1.1 200 OK\r\n\r\n{\"text\":\" .\"}";
+        assert_eq!(yaniti_coz(gurultu).as_deref(), Some(""));
         let kotu = b"HTTP/1.1 500 Internal Server Error\r\n\r\n{\"text\":\"x\"}";
         assert_eq!(yaniti_coz(kotu), None);
         assert_eq!(
