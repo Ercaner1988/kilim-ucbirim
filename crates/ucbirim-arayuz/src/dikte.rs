@@ -383,12 +383,23 @@ fn sunucuyu_hazirla(klasor: &Path) -> Result<u16, DikteHatasi> {
     komut
         .args(["--host", "127.0.0.1", "--port", &kapi.to_string()])
         // Tek aday yeter: ölçümde doğruluk aynı, süre yarıya yakın.
-        .args(["--beam-size", "1", "--threads", "6", "--model"])
+        .args(["--beam-size", "1", "--threads", "6"])
+        // Motor önceki tümcesini ipucu alınca ona takılıp yineleyebiliyor.
+        .args(["--max-context", "0", "--suppress-nst", "--model"])
         .arg(&model)
         .current_dir(klasor)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // Sessizlikte uydurmasın diye yalnız konuşulan yerler çevrilir.
+    let konusma_modeli = klasor.join("vad.bin");
+    if konusma_modeli.is_file() {
+        // Varsayılan eşik kısık sesli ilk tümceyi de atabiliyor.
+        komut
+            .args(["--vad", "--vad-threshold", "0.3"])
+            .args(["--vad-speech-pad-ms", "200", "--vad-model"])
+            .arg(konusma_modeli);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -462,8 +473,6 @@ fn iste(mut akis: TcpStream, wav: &[u8], dil: ArayuzDili) -> std::io::Result<Str
     for (ad, deger) in [
         ("language", kod),
         ("prompt", ipucu),
-        // Emin olamadığı kaydı baştan denemesin; bekleme süresi öngörülebilir kalsın.
-        ("temperature_inc", "0.0"),
         ("response_format", "json"),
     ] {
         write!(
@@ -508,7 +517,28 @@ fn yaniti_coz(yanit: &[u8]) -> Option<String> {
     if !metin.contains(char::is_alphanumeric) {
         return Some(String::new());
     }
-    Some(metin.split_whitespace().collect::<Vec<_>>().join(" "))
+    Some(yinelenenleri_at(
+        &metin.split_whitespace().collect::<Vec<_>>(),
+    ))
+}
+
+/// Motor bir tümceye takılırsa (art arda en az üç kez) tekini bırakır. Bir iki yineleme
+/// konuşanın kendi sözü olabilir.
+fn yinelenenleri_at(sozcukler: &[&str]) -> String {
+    const EN_KISA: usize = 3;
+    const EN_UZUN: usize = 60;
+    let mut kalan: Vec<&str> = Vec::with_capacity(sozcukler.len());
+    let mut i = 0;
+    while let Some(geri) = sozcukler.get(i..).filter(|g| !g.is_empty()) {
+        let takilan = (EN_KISA..=EN_UZUN.min(geri.len() / 3)).find_map(|n| {
+            let kez = geri.chunks(n).take_while(|p| *p == &geri[..n]).count();
+            (kez >= 3).then_some((n, kez))
+        });
+        let (al, atla) = takilan.map_or((1, 1), |(n, kez)| (n, n * kez));
+        kalan.extend(&geri[..al]);
+        i += atla;
+    }
+    kalan.join(" ")
 }
 
 #[cfg(test)]
@@ -526,6 +556,23 @@ mod sinama {
         assert_eq!(&w[40..44], &6u32.to_le_bytes());
         assert_eq!(&w[46..48], &(-2i16).to_le_bytes());
         assert_eq!(wav(&[]).len(), 44);
+    }
+
+    #[test]
+    fn motorun_takildigi_tumce_bir_kez_kalir() {
+        let at = |m: &str| yinelenenleri_at(&m.split(' ').collect::<Vec<_>>());
+        let takilan = format!(
+            "Önce bunu yap. {}",
+            "Sonra sınamaları çalıştır. ".repeat(20)
+        );
+        assert_eq!(
+            at(takilan.trim()),
+            "Önce bunu yap. Sonra sınamaları çalıştır."
+        );
+        assert_eq!(at("evet evet evet tamam"), "evet evet evet tamam");
+        let iki = "Bunu bir dene. Bunu bir dene. Olmazsa sil.";
+        assert_eq!(at(iki), iki);
+        assert_eq!(at("bir"), "bir");
     }
 
     #[test]
