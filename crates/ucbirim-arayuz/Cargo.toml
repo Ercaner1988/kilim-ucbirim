@@ -7,7 +7,6 @@ description = "Sekmeli ve bölünmüş Kilim uçbirim arayüzü: sekme çubuğu,
 
 [dependencies]
 arboard = { version = "3.7", default-features = false }
-cpal = "0.18"
 egui.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 kilim-pencere = { path = "../kilim-pencere" }
@@ -22,6 +21,10 @@ ucbirim-cekirdek = { path = "../ucbirim-cekirdek" }
 ucbirim-devralma = { path = "../ucbirim-devralma" }
 ucbirim-kopru = { path = "../ucbirim-kopru" }
 ucbirim-tuval = { path = "../ucbirim-tuval" }
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.22"
+win32job = "2.1"
 
 [dev-dependencies]
 eframe.workspace = true

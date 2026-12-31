@@ -4,25 +4,25 @@
 //! Motor ve model Kilim'le gelmez: `%LOCALAPPDATA%\kilim-ucbirim\dikte` içinde
 //! `whisper-server.exe` ve `model.bin` aranır.
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 use ucbirim_ayar::ArayuzDili;
 
-/// Whisper'ın beklediği örnekleme hızı.
+/// Whisper'ın beklediği örnekleme hızı; Windows mikrofonu buna kendisi çevirir.
 const HIZ: u32 = 16_000;
 /// Unutulan mikrofon sonsuza dek dinlemesin.
 const EN_UZUN: Duration = Duration::from_secs(5 * 60);
 const EN_KISA: Duration = Duration::from_millis(400);
 /// Bundan sessiz kayıtta söz yoktur; whisper sessizliğe metin uydurabilir.
-const SESSIZLIK: f32 = 0.01;
+const SESSIZLIK: u16 = 330;
 /// Model belleği tutar (yaklaşık 0,8 GB); bu kadar kullanılmazsa sunucu kapanır.
 const BOSTA_KAPAT: Duration = Duration::from_secs(6 * 60);
 const ACILIS_SINIRI: Duration = Duration::from_secs(60);
@@ -30,7 +30,6 @@ const ACILIS_SINIRI: Duration = Duration::from_secs(60);
 #[derive(Debug)]
 pub(crate) enum DikteHatasi {
     KurulumYok(PathBuf),
-    MikrofonYok,
     Mikrofon(String),
     SesYok,
     Motor(String),
@@ -47,14 +46,11 @@ impl DikteHatasi {
                 ),
                 yol.display()
             ),
-            Self::MikrofonYok => dil
-                .metin("Mikrofon bulunamadı", "No microphone found")
-                .to_owned(),
             Self::Mikrofon(e) => format!(
                 "{}: {e}",
                 dil.metin(
-                    "Mikrofon açılamadı (Windows gizlilik ayarına da bakın)",
-                    "Cannot open the microphone (check Windows privacy settings)"
+                    "Mikrofon kullanılamıyor (bağlı mı, Windows gizlilik ayarı açık mı?)",
+                    "Microphone unavailable (connected? allowed in Windows privacy settings?)"
                 )
             ),
             Self::SesYok => dil
@@ -73,8 +69,19 @@ impl DikteHatasi {
 
 #[derive(Default)]
 struct Kayit {
-    ornekler: Vec<f32>,
+    ornekler: Vec<i16>,
     hata: Option<String>,
+}
+
+/// Dinleyen iş parçacığı; düşürülünce mikrofon kapanır.
+struct Mikrofon {
+    dur: Arc<AtomicBool>,
+}
+
+impl Drop for Mikrofon {
+    fn drop(&mut self) {
+        self.dur.store(true, Ordering::Relaxed);
+    }
 }
 
 #[derive(Default)]
@@ -82,10 +89,8 @@ enum Durum {
     #[default]
     Bos,
     Dinliyor {
-        /// Düşürülünce mikrofon kapanır.
-        akis: cpal::Stream,
+        mikrofon: Mikrofon,
         kayit: Arc<Mutex<Kayit>>,
-        hiz: u32,
         bas: Instant,
     },
     Yaziyor(Receiver<Result<String, DikteHatasi>>),
@@ -122,12 +127,11 @@ impl Dikte {
                 self.durum = dinle()?;
             }
             Durum::Dinliyor {
-                akis,
+                mikrofon,
                 kayit,
-                hiz,
                 bas,
             } => {
-                drop(akis);
+                drop(mikrofon);
                 let sure = bas.elapsed();
                 let kayit = std::mem::take(&mut *kayit.lock());
                 if let Some(e) = kayit.hata {
@@ -142,7 +146,7 @@ impl Dikte {
                 }
                 let (gonder, al) = channel();
                 std::thread::spawn(move || {
-                    let sonuc = yaziya_cevir(&kayit.ornekler, hiz, dil);
+                    let sonuc = yaziya_cevir(&kayit.ornekler, dil);
                     // Alıcı yoksa kullanıcı vazgeçmiştir; metin atılır.
                     drop(gonder.send(sonuc));
                 });
@@ -192,71 +196,114 @@ fn dikte_klasoru() -> PathBuf {
 }
 
 fn dinle() -> Result<Durum, DikteHatasi> {
-    let hata = |e: cpal::Error| DikteHatasi::Mikrofon(e.to_string());
-    let aygit = cpal::default_host()
-        .default_input_device()
-        .ok_or(DikteHatasi::MikrofonYok)?;
-    let ayar = aygit.default_input_config().map_err(hata)?;
     let kayit = Arc::new(Mutex::new(Kayit::default()));
-    let akis = match ayar.sample_format() {
-        SampleFormat::F32 => akis_kur::<f32>(&aygit, &ayar, &kayit),
-        SampleFormat::I16 => akis_kur::<i16>(&aygit, &ayar, &kayit),
-        SampleFormat::I32 => akis_kur::<i32>(&aygit, &ayar, &kayit),
-        bicim => return Err(DikteHatasi::Mikrofon(bicim.to_string())),
+    let mikrofon = Mikrofon {
+        dur: Arc::new(AtomicBool::new(false)),
+    };
+    let (acildi, bekle) = channel();
+    let (yazilan, dur) = (Arc::clone(&kayit), Arc::clone(&mikrofon.dur));
+    std::thread::spawn(move || {
+        if let Err(e) = mikrofonu_oku(&yazilan, &dur, &acildi) {
+            // Açılırken olduysa hatayı bekleyen gösterir, sonra olduysa kayıt taşır.
+            if let Err(e) = acildi.send(Err(e)) {
+                yazilan.lock().hata = e.0.err();
+            }
+        }
+    });
+    match bekle.recv_timeout(Duration::from_secs(5)) {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return Err(DikteHatasi::Mikrofon(e)),
+        Err(e) => return Err(DikteHatasi::Mikrofon(e.to_string())),
     }
-    .map_err(hata)?;
-    akis.play().map_err(hata)?;
     Ok(Durum::Dinliyor {
-        akis,
+        mikrofon,
         kayit,
-        hiz: ayar.sample_rate(),
         bas: Instant::now(),
     })
 }
 
-fn akis_kur<T>(
-    aygit: &cpal::Device,
-    ayar: &cpal::SupportedStreamConfig,
-    kayit: &Arc<Mutex<Kayit>>,
-) -> Result<cpal::Stream, cpal::Error>
-where
-    T: SizedSample,
-    f32: FromSample<T>,
-{
-    let kanal = usize::from(ayar.channels()).max(1);
-    let en_cok = ayar.sample_rate() as usize * EN_UZUN.as_secs() as usize;
-    let (yazilan, hatali) = (Arc::clone(kayit), Arc::clone(kayit));
-    aygit.build_input_stream(
-        (*ayar).into(),
-        move |veri: &[T], _: &_| {
-            let mut k = yazilan.lock();
+#[cfg(not(windows))]
+fn mikrofonu_oku(
+    _kayit: &Mutex<Kayit>,
+    _dur: &AtomicBool,
+    _acildi: &Sender<Result<(), String>>,
+) -> Result<(), String> {
+    Err("yalnız Windows".into())
+}
+
+/// Varsayılan mikrofonu `dur` denene dek 16 kHz tek kanal olarak `kayit`a yazar.
+#[cfg(windows)]
+fn mikrofonu_oku(
+    kayit: &Mutex<Kayit>,
+    dur: &AtomicBool,
+    acildi: &Sender<Result<(), String>>,
+) -> Result<(), String> {
+    use wasapi::{DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+    const TAMPON_100NS: i64 = 2_000_000;
+    const BEKLEME_MS: u32 = 500;
+    /// Bu kadar ses gelmezse mikrofon gitmiştir.
+    const YANITSIZ: Duration = Duration::from_secs(3);
+
+    let hata = |e: wasapi::WasapiError| e.to_string();
+    wasapi::initialize_mta().ok().map_err(|e| e.to_string())?;
+    let aygit = DeviceEnumerator::new()
+        .and_then(|l| l.get_default_device(&Direction::Capture))
+        .map_err(hata)?;
+    let mut istemci = aygit.get_iaudioclient().map_err(hata)?;
+    let bicim = WaveFormat::new(16, 16, &SampleType::Int, HIZ as usize, 1, None);
+    let kip = StreamMode::EventsShared {
+        autoconvert: true,
+        buffer_duration_hns: TAMPON_100NS,
+    };
+    istemci
+        .initialize_client(&bicim, &Direction::Capture, &kip)
+        .map_err(hata)?;
+    let olay = istemci.set_get_eventhandle().map_err(hata)?;
+    let okuyucu = istemci.get_audiocaptureclient().map_err(hata)?;
+    istemci.start_stream().map_err(hata)?;
+    if acildi.send(Ok(())).is_err() {
+        return Ok(());
+    }
+
+    let en_cok = HIZ as usize * EN_UZUN.as_secs() as usize;
+    let mut baytlar = VecDeque::new();
+    let mut son = Instant::now();
+    while !dur.load(Ordering::Relaxed) {
+        if olay.wait_for_event(BEKLEME_MS).is_err() {
+            if son.elapsed() > YANITSIZ {
+                return Err("ses gelmiyor".into());
+            }
+            continue;
+        }
+        son = Instant::now();
+        while okuyucu
+            .get_next_packet_size()
+            .map_err(hata)?
+            .is_some_and(|n| n > 0)
+        {
+            okuyucu
+                .read_from_device_to_deque(&mut baytlar)
+                .map_err(hata)?;
+        }
+        let mut k = kayit.lock();
+        while baytlar.len() >= 2 {
+            let ornek = [baytlar.pop_front(), baytlar.pop_front()].map(Option::unwrap_or_default);
             if k.ornekler.len() < en_cok {
-                k.ornekler.extend(veri.chunks_exact(kanal).map(|kare| {
-                    kare.iter().map(|s| f32::from_sample(*s)).sum::<f32>() / kanal as f32
-                }));
+                k.ornekler.push(i16::from_le_bytes(ornek));
             }
-        },
-        move |e: cpal::Error| {
-            use cpal::ErrorKind::{DeviceChanged, RealtimeDenied, Xrun};
-            // Bunlarda kayıt sürer; ötekilerde mikrofon gitmiştir.
-            if !matches!(e.kind(), DeviceChanged | RealtimeDenied | Xrun) {
-                hatali.lock().hata = Some(e.to_string());
-            }
-        },
-        None,
-    )
+        }
+    }
+    istemci.stop_stream().map_err(hata)
 }
 
-fn ses_var_mi(ornekler: &[f32]) -> bool {
-    ornekler.iter().any(|s| s.abs() >= SESSIZLIK)
+fn ses_var_mi(ornekler: &[i16]) -> bool {
+    ornekler.iter().any(|s| s.unsigned_abs() >= SESSIZLIK)
 }
 
-/// 16 kHz, tek kanallı, 16 bitlik WAV. Hız düşürülürken aradaki örneklerin ortalaması alınır.
-fn wav(ornekler: &[f32], hiz: u32) -> Vec<u8> {
-    let adet = (ornekler.len() as u64 * u64::from(HIZ) / u64::from(hiz.max(1))) as usize;
-    let yer = |i: usize| (i as u64 * u64::from(hiz) / u64::from(HIZ)) as usize;
-    let boy = (adet * 2) as u32;
-    let mut cikti = Vec::with_capacity(44 + adet * 2);
+/// 16 kHz, tek kanallı, 16 bitlik WAV.
+fn wav(ornekler: &[i16]) -> Vec<u8> {
+    let boy = (ornekler.len() * 2) as u32;
+    let mut cikti = Vec::with_capacity(44 + ornekler.len() * 2);
     cikti.extend_from_slice(b"RIFF");
     cikti.extend_from_slice(&(36 + boy).to_le_bytes());
     cikti.extend_from_slice(b"WAVEfmt ");
@@ -271,14 +318,29 @@ fn wav(ornekler: &[f32], hiz: u32) -> Vec<u8> {
     }
     cikti.extend_from_slice(b"data");
     cikti.extend_from_slice(&boy.to_le_bytes());
-    for i in 0..adet {
-        let bas = yer(i).min(ornekler.len() - 1);
-        let son = yer(i + 1).clamp(bas + 1, ornekler.len());
-        let dilim = &ornekler[bas..son];
-        let s = dilim.iter().sum::<f32>() / dilim.len() as f32;
-        cikti.extend_from_slice(&i16::from_sample(s.clamp(-1.0, 1.0)).to_le_bytes());
-    }
+    cikti.extend(ornekler.iter().flat_map(|s| s.to_le_bytes()));
     cikti
+}
+
+/// Sunucuyu Kilim'in ömrüne bağlar: Kilim çökse bile Windows onu da kapatır.
+#[cfg(windows)]
+fn omrunu_bagla(cocuk: &Child) -> Result<(), DikteHatasi> {
+    use std::os::windows::io::AsRawHandle;
+    use win32job::{ExtendedLimitInfo, Job};
+    let motor = |e: win32job::JobError| DikteHatasi::Motor(e.to_string());
+    let mut sinir = ExtendedLimitInfo::new();
+    sinir.limit_kill_on_job_close();
+    let is = Job::create_with_limit_info(&sinir).map_err(motor)?;
+    is.assign_process(cocuk.as_raw_handle() as isize)
+        .map_err(motor)?;
+    // Tutamaç bilerek açık kalır: Kilim bitince Windows kapatır, sunucu da o an kapanır.
+    is.into_handle();
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn omrunu_bagla(_cocuk: &Child) -> Result<(), DikteHatasi> {
+    Ok(())
 }
 
 struct Sunucu {
@@ -338,7 +400,7 @@ fn sunucuyu_hazirla(klasor: &Path) -> Result<u16, DikteHatasi> {
         kapi,
         son: Instant::now(),
     };
-    kilim_pencere::surec::omrunu_bagla(&yeni.cocuk).map_err(motor)?;
+    omrunu_bagla(&yeni.cocuk)?;
     *sunucu = Some(yeni);
     std::thread::spawn(move || {
         loop {
@@ -378,10 +440,10 @@ fn baglan(kapi: u16) -> Result<TcpStream, DikteHatasi> {
     }
 }
 
-fn yaziya_cevir(ornekler: &[f32], hiz: u32, dil: ArayuzDili) -> Result<String, DikteHatasi> {
+fn yaziya_cevir(ornekler: &[i16], dil: ArayuzDili) -> Result<String, DikteHatasi> {
     let kapi = sunucuyu_hazirla(&dikte_klasoru())?;
     let akis = baglan(kapi)?;
-    iste(akis, &wav(ornekler, hiz), dil).map_err(|e| DikteHatasi::Motor(e.to_string()))
+    iste(akis, &wav(ornekler), dil).map_err(|e| DikteHatasi::Motor(e.to_string()))
 }
 
 fn iste(mut akis: TcpStream, wav: &[u8], dil: ArayuzDili) -> std::io::Result<String> {
@@ -454,28 +516,23 @@ mod sinama {
     use super::*;
 
     #[test]
-    fn wav_on_alti_kilohertze_iner() {
-        let ornekler: Vec<f32> = (0..48_000)
-            .map(|i| if i < 24_000 { 0.5 } else { -0.5 })
-            .collect();
-        let w = wav(&ornekler, 48_000);
-        assert_eq!(w.len(), 44 + 16_000 * 2);
+    fn wav_basligi_ve_ornekleri_dogru() {
+        let w = wav(&[1, -2, 300]);
+        assert_eq!(w.len(), 44 + 6);
         assert_eq!(&w[..4], b"RIFF");
+        assert_eq!(&w[4..8], &42u32.to_le_bytes());
+        assert_eq!(&w[22..24], &1u16.to_le_bytes());
         assert_eq!(&w[24..28], &16_000u32.to_le_bytes());
-        assert_eq!(&w[40..44], &32_000u32.to_le_bytes());
-        let ornek = |i: usize| i16::from_le_bytes([w[44 + i * 2], w[45 + i * 2]]);
-        assert!((ornek(10) - 16_384).abs() < 3, "{}", ornek(10));
-        assert!((ornek(15_990) + 16_384).abs() < 3, "{}", ornek(15_990));
-        // 44,1 kHz tam bölünmez; 8 kHz'de hız artar. İkisi de taşmadan biter.
-        assert_eq!(wav(&vec![0.1; 44_100], 44_100).len(), 44 + 32_000);
-        assert_eq!(wav(&vec![0.1; 8_000], 8_000).len(), 44 + 32_000);
-        assert_eq!(wav(&[], 48_000).len(), 44);
+        assert_eq!(&w[40..44], &6u32.to_le_bytes());
+        assert_eq!(&w[46..48], &(-2i16).to_le_bytes());
+        assert_eq!(wav(&[]).len(), 44);
     }
 
     #[test]
     fn sessiz_kayit_soz_sayilmaz() {
-        assert!(!ses_var_mi(&[0.0, 0.004, -0.006]));
-        assert!(ses_var_mi(&[0.0, -0.05]));
+        assert!(!ses_var_mi(&[0, 130, -200]));
+        assert!(ses_var_mi(&[0, -1_600]));
+        assert!(ses_var_mi(&[i16::MIN]));
     }
 
     #[test]
