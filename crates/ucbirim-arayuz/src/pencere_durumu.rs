@@ -1,6 +1,7 @@
 //! Pencerenin sekme dışı durumu: gizli sekmeler, tepsi, bildirim, yazma satırının gönderimi.
 
 use super::*;
+use crate::dikte::{DikteHatasi, Gorunum};
 
 /// Köşeli yapıştırmadan sonra Enter bu kadar bekletilir: CLI'lar yapıştırmayı ayrı bir okumada
 /// işler, hemen ardından gelen Enter'ı yapıştırmanın parçası sayıp göndermeyebilir. Kabukta da
@@ -346,11 +347,36 @@ impl UcbirimUygulamasi {
         match eylem {
             YazmaEylemi::Gonder => self.yazma_gonder(ctx, true),
             YazmaEylemi::Ekle => self.yazma_gonder(ctx, false),
+            YazmaEylemi::Dikte => self.dikteyi_degistir(ctx),
             YazmaEylemi::PanoIste => {
                 let olay = self.kutuya_yapistir(ctx);
                 self.yazma.ertelenen.extend(olay);
                 ctx.request_repaint();
             }
+        }
+    }
+
+    /// Sesle yazmayı başlatır ya da bitirir; metin hazır olunca yazma satırına düşer.
+    pub(crate) fn dikteyi_degistir(&mut self, ctx: &Context) {
+        let dil = self.ayar.arayuz_dili;
+        if let Err(e) = self.yazma.dikte.degistir(dil) {
+            self.bildir(e.metin(dil));
+        }
+        self.yazma.odaklan();
+        ctx.request_repaint();
+    }
+
+    /// Yazıya çevrilen sözü satırın sonuna ekler; göndermek kullanıcıya kalır.
+    pub(crate) fn dikte_sonucunu_al(&mut self, ctx: &Context) {
+        let dil = self.ayar.arayuz_dili;
+        match self.yazma.dikte.sonuc(dil) {
+            Some(Ok(metin)) if !metin.is_empty() => self.yazma.sona_ekle(&metin),
+            Some(Ok(_)) => self.bildir(DikteHatasi::SesYok.metin(dil)),
+            Some(Err(e)) => self.bildir(e.metin(dil)),
+            None => {}
+        }
+        if self.yazma.dikte.gorunum() != Gorunum::Bos {
+            ctx.request_repaint_after(Duration::from_millis(150));
         }
     }
 
@@ -600,7 +626,7 @@ mod sinama {
             ctx.run_ui(girdi, |ui| {
                 app.klavye_ve_pano_isle(ui.ctx());
                 let palet = TasarimPaleti::baglamdan(ui.ctx());
-                app.yazma.ciz(ui, &palet, app.ayar.arayuz_dili);
+                app.yazma.ciz(ui, &palet, &Ayarlar::default());
             })
             .textures_delta
             .clear();

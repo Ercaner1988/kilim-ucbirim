@@ -3,6 +3,7 @@
 mod claude_oturumu;
 mod cok_pencere;
 mod devralma;
+mod dikte;
 mod geri_ac;
 mod is_bildirimi;
 mod klavye;
@@ -552,6 +553,12 @@ impl UcbirimUygulamasi {
                 } else {
                     self.yazma.odaklan();
                 }
+            }
+            Eylem::Dikte => {
+                if !self.ayar.yazma_satiri {
+                    self.yazma_satirini_ac(ctx, true);
+                }
+                self.dikteyi_degistir(ctx);
             }
             Eylem::GizliSekmeleriGoster => self.gizlileri_goster(),
             Eylem::Yapistir => self.yapistir(ctx),
@@ -1253,13 +1260,15 @@ impl KilimUygulama for UcbirimUygulamasi {
         let tekerlek_kapali = self.modal_acik_mi();
 
         if self.ayar.yazma_satiri {
+            self.dikte_sonucunu_al(&ctx);
             self.yazma.oneri = self
                 .etkin_bolme()
                 .and_then(|b| soluk_oneri(&*b.term.lock()));
-            if let Some(eylem) = self.yazma.ciz(ui, &palet, self.ayar.arayuz_dili) {
+            if let Some(eylem) = self.yazma.ciz(ui, &palet, &self.ayar) {
                 self.yazma_eylemini_uygula(&ctx, eylem);
             }
         } else {
+            self.yazma.dikte.vazgec();
             self.yazma.odakta = false;
             self.yazma.yukseklik = 0.0;
             self.yazma.alan = None;

@@ -22,6 +22,10 @@ ucbirim-devralma = { path = "../ucbirim-devralma" }
 ucbirim-kopru = { path = "../ucbirim-kopru" }
 ucbirim-tuval = { path = "../ucbirim-tuval" }
 
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.22"
+win32job = "2.1"
+
 [dev-dependencies]
 eframe.workspace = true
 egui_kittest.workspace = true

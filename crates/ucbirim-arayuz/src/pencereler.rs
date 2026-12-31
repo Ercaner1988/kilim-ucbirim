@@ -324,6 +324,10 @@ pub fn buyruk_paleti_ciz(
                 ),
                 satir(dil.metin("Yazma Satırı", "Composer"), Eylem::YazmaSatiri),
                 satir(
+                    dil.metin("Sesle Yaz: Başlat ya da Bitir", "Dictate: Start or Finish"),
+                    Eylem::Dikte,
+                ),
+                satir(
                     dil.metin("Gizli Sekmeleri Göster", "Show Hidden Tabs"),
                     Eylem::GizliSekmeleriGoster,
                 ),
