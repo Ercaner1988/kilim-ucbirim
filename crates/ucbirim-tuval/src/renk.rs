@@ -7,6 +7,16 @@ use ucbirim_ayar::Ayarlar;
 use ucbirim_cekirdek::alacritty_terminal::term::color::Colors;
 use ucbirim_cekirdek::alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 
+/// WCAG karşıtlık oranı (1–21).
+fn karsitlik(a: Color32, b: Color32) -> f32 {
+    let parlaklik = |renk: Color32| {
+        let [r, g, b, _] = egui::Rgba::from(renk.to_opaque()).to_array();
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    let (a, b) = (parlaklik(a), parlaklik(b));
+    a.max(b) / a.min(b)
+}
+
 /// Kilim uyumlu uçbirim renk şeması (açık: Semerkant kâğıdı, koyu: sıcak abanoz).
 #[derive(Clone, Copy, Debug)]
 pub struct UcbirimRenkleri {
@@ -118,6 +128,22 @@ impl UcbirimRenkleri {
         }
     }
 
+    /// Ters videoda zemin rengiyle yazılan yazının `zemin` üstündeki rengi. Zemin ayarı yazı rengine
+    /// yakınsa (saydam zeminde kullanıcı bunu fark etmez) okunabilen ilk palet rengi seçilir.
+    pub fn ters_yazi(&self, zemin: Color32) -> Color32 {
+        let adaylar = [
+            self.arka_plan_opak,
+            self.ansi[0],
+            self.ansi[15],
+            Color32::BLACK,
+            Color32::WHITE,
+        ];
+        adaylar
+            .into_iter()
+            .find(|aday| karsitlik(*aday, zemin) >= 4.5)
+            .unwrap_or(self.arka_plan_opak)
+    }
+
     fn adli_renk(&self, ad: NamedColor) -> Color32 {
         match ad {
             NamedColor::Black => self.ansi[0],
@@ -163,7 +189,7 @@ impl UcbirimRenkleri {
 
 #[cfg(test)]
 mod sinama {
-    use super::UcbirimRenkleri;
+    use super::{UcbirimRenkleri, karsitlik};
     use egui::Color32;
     use kilim_pencere::TasarimPaleti;
     use kilim_tema::{Aydinlik, TemaTercihi, Varyant};
@@ -183,6 +209,25 @@ mod sinama {
 
     fn kanallar(renk: Color32) -> [u8; 4] {
         renk.to_srgba_unmultiplied()
+    }
+
+    #[test]
+    fn ters_yazi_saydam_zemin_rengi_ne_olursa_olsun_okunur() {
+        for koyu_mu in [false, true] {
+            for zemin in [None, Some([245, 235, 215]), Some([20, 16, 12])] {
+                let ayar = Ayarlar {
+                    terminal_zemin_rengi: zemin,
+                    terminal_zemin_opakligi: 0,
+                    ..Default::default()
+                };
+                let renkler = UcbirimRenkleri::kilimden(&palet(koyu_mu), &ayar);
+                let yazi = renkler.ters_yazi(renkler.on_plan);
+                assert!(
+                    karsitlik(yazi, renkler.on_plan) >= 4.5,
+                    "{koyu_mu} {zemin:?} {yazi:?}"
+                );
+            }
+        }
     }
 
     #[test]

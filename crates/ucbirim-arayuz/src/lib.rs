@@ -497,9 +497,9 @@ impl UcbirimUygulamasi {
         if let Some(b) = self.etkin_bolme_mut() {
             let bracketed = b.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
             if bracketed {
-                b.yazi_gonder(&b"\x1b[200~"[..]);
-                b.yazi_gonder(koseli_yapistirma_metni(metin).into_bytes());
-                b.yazi_gonder(&b"\x1b[201~"[..]);
+                // Tek yazışta gitsin: işaretler metinden ayrı ulaşırsa kabuk onları yazı sanabilir.
+                let metin = koseli_yapistirma_metni(metin);
+                b.yazi_gonder(format!("\x1b[200~{metin}\x1b[201~").into_bytes());
             } else {
                 let cr = metin.replace("\r\n", "\r").replace('\n', "\r");
                 b.yazi_gonder(cr.into_bytes());
