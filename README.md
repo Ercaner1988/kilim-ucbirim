@@ -151,7 +151,8 @@ Yazma satırındaki **Konuş** düğmesi (`Ctrl+Shift+Space`) mikrofonu açar; y
 Motor ve model Kilim’le gelmez. `%LOCALAPPDATA%\kilim-ucbirim\dikte` klasörüne şunları koyun:
 
 - `whisper-server.exe` ve yanındaki DLL’ler (ekran kartı için Vulkan derlemesi önerilir),
-- `model.bin`: bir GGML whisper modeli; Türkçe için `ggml-large-v3-turbo-q5_0.bin` önerilir.
+- `model.bin`: bir GGML whisper modeli; Türkçe için `ggml-large-v3-turbo-q5_0.bin` önerilir,
+- `vad.bin` (isteğe bağlı, önerilir): [konuşma algılama modeli](https://huggingface.co/ggml-org/whisper-vad) `ggml-silero-v5.1.2.bin`. Sessiz yerler ayıklanır; motor sessizlikte söz uydurmaz.
 
 Model ilk konuşmada yüklenir, 6 dakika kullanılmazsa bellekten çıkar. Bir kayıt en çok 5 dakika sürer.
 
