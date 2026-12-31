@@ -852,6 +852,15 @@ pub fn ayarlar_penceresi_ciz(
                         ),
                     )
                     .changed();
+                    degisti |= kilim_tema::kutu(
+                        ui,
+                        &mut ayar.is_bildirimi,
+                        dil.metin(
+                            "Uzun süren iş bitince haber ver",
+                            "Notify when a long-running job finishes",
+                        ),
+                    )
+                    .changed();
                     if cfg!(windows) {
                         degisti |= kilim_tema::kutu(
                             ui,

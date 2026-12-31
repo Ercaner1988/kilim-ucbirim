@@ -58,6 +58,28 @@ pub fn powershell_isteminde_mi<T: EventListener>(term: &Term<T>) -> bool {
     }
 }
 
+/// İmlecin satırını (uçbirimin kırdığı satırın başından) imlece kadar okur.
+pub(crate) fn imlece_kadar<T: EventListener>(term: &Term<T>) -> String {
+    let izgara = term.grid();
+    let imlec = izgara.cursor.point;
+    let son_sutun = Column(term.columns() - 1);
+    let mut satir = imlec.line;
+    while satir > term.topmost_line()
+        && izgara[satir - 1i32][son_sutun]
+            .flags
+            .contains(Flags::WRAPLINE)
+    {
+        satir -= 1;
+    }
+    let mut metin = String::new();
+    while satir < imlec.line {
+        metin.extend((0..term.columns()).map(|s| izgara[satir][Column(s)].c));
+        satir += 1;
+    }
+    metin.extend((0..imlec.column.0).map(|s| izgara[satir][Column(s)].c));
+    metin
+}
+
 fn mantiksal_satir<T: EventListener>(term: &Term<T>, mut satir: Line) -> String {
     let mut metin = String::new();
     loop {
@@ -119,6 +141,18 @@ mod sinama {
         ] {
             assert!(!istemde(vt), "{vt:?}");
         }
+    }
+
+    #[test]
+    fn satir_kirilsa_da_imlece_kadar_okunur() {
+        let boyut = IzgaraBoyutu {
+            sutun: 10,
+            satir: 4,
+        };
+        let mut term = Term::new(Config::default(), &boyut, VoidListener);
+        let mut islemci: Processor = Processor::new();
+        islemci.advance(&mut term, b"eski\r\n0123456789abcdef\x1b[3D");
+        assert_eq!(imlece_kadar(&term), "0123456789abc");
     }
 
     #[test]

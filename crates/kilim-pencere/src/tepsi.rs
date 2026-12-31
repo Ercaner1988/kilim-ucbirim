@@ -6,6 +6,8 @@
 pub enum TepsiOlayi {
     /// Simgeye sol tıklandı.
     Tik,
+    /// Bildirime tıklandı.
+    Balon,
     /// Menünün bu sıradaki öğesi seçildi.
     Oge(usize),
 }
@@ -29,6 +31,8 @@ mod imp {
 
         pub fn ipucu_yaz(&self, _ipucu: &str) {}
 
+        pub fn balon(&self, _baslik: &str, _metin: &str) {}
+
         pub fn al(&self) -> Vec<TepsiOlayi> {
             Vec::new()
         }
@@ -44,8 +48,8 @@ mod imp {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Shell::{
-        NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-        Shell_NotifyIconW,
+        NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_RESPECT_QUIET_TIME, NIIF_USER, NIM_ADD,
+        NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -72,10 +76,10 @@ mod imp {
         metin.encode_utf16().chain([0]).collect()
     }
 
-    /// İpucunu 128 birimlik alana, sonda sıfır kalacak ve çift birimli karakter bölünmeyecek
+    /// Metni Windows'un sabit boylu alanına, sonda sıfır kalacak ve çift birimli karakter bölünmeyecek
     /// biçimde sığdırır.
-    fn ipucu_alani(metin: &str) -> [u16; 128] {
-        let mut alan = [0u16; 128];
+    fn sabit_alan<const N: usize>(metin: &str) -> [u16; N] {
+        let mut alan = [0u16; N];
         let mut n = 0;
         for c in metin.chars() {
             if n + c.len_utf16() >= alan.len() {
@@ -87,15 +91,20 @@ mod imp {
     }
 
     impl Durum {
-        fn bildir(&self, hwnd: HWND, islem: u32) -> bool {
+        fn bildir(&self, hwnd: HWND, islem: u32, balon: Option<(&str, &str)>) -> bool {
+            let (baslik, metin) = balon.unwrap_or_default();
+            let bilgi = if balon.is_some() { NIF_INFO } else { 0 };
             let veri = NOTIFYICONDATAW {
                 cbSize: size_of::<NOTIFYICONDATAW>() as u32,
                 hWnd: hwnd,
                 uID: 1,
-                uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+                uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP | bilgi,
                 uCallbackMessage: MESAJ,
                 hIcon: self.simge,
-                szTip: ipucu_alani(&self.ipucu.borrow()),
+                szTip: sabit_alan(&self.ipucu.borrow()),
+                szInfoTitle: sabit_alan(baslik),
+                szInfo: sabit_alan(metin),
+                dwInfoFlags: NIIF_USER | NIIF_RESPECT_QUIET_TIME,
                 ..Default::default()
             };
             // SAFETY: `veri` çağrı boyunca canlıdır; `hwnd` ve `simge` bu nesneye aittir.
@@ -213,7 +222,7 @@ mod imp {
                 }
             }
             let tepsi = Self { hwnd, durum };
-            if tepsi.durum.bildir(hwnd, NIM_ADD) {
+            if tepsi.durum.bildir(hwnd, NIM_ADD, None) {
                 Ok(tepsi)
             } else {
                 Err(hata("simge tepsiye eklenemedi"))
@@ -229,8 +238,14 @@ mod imp {
         pub fn ipucu_yaz(&self, ipucu: &str) {
             if *self.durum.ipucu.borrow() != ipucu {
                 *self.durum.ipucu.borrow_mut() = ipucu.to_owned();
-                self.durum.bildir(self.hwnd, NIM_MODIFY);
+                self.durum.bildir(self.hwnd, NIM_MODIFY, None);
             }
+        }
+
+        /// Windows bildirimi gösterir; tıklanırsa [`TepsiOlayi::Balon`] gelir.
+        pub fn balon(&self, baslik: &str, metin: &str) {
+            self.durum
+                .bildir(self.hwnd, NIM_MODIFY, Some((baslik, metin)));
         }
 
         /// Bekleyen olayları alır. Yeni olay geldiğinde bağlam kendiliğinden uyandırılır.
@@ -241,7 +256,7 @@ mod imp {
 
     impl Drop for Tepsi {
         fn drop(&mut self) {
-            self.durum.bildir(self.hwnd, NIM_DELETE);
+            self.durum.bildir(self.hwnd, NIM_DELETE, None);
             // SAFETY: Pencere ve simge bu nesneye ait; işaretçi önce sıfırlandığından işleyici
             // yok edilmiş duruma bakmaz.
             unsafe {
@@ -271,13 +286,14 @@ mod imp {
         if mesaj == MESAJ {
             match lparam as u32 {
                 WM_LBUTTONUP => durum.olay(TepsiOlayi::Tik),
+                NIN_BALLOONUSERCLICK => durum.olay(TepsiOlayi::Balon),
                 WM_RBUTTONUP => durum.menuyu_ac(hwnd),
                 _ => {}
             }
             return 0;
         }
         if mesaj == durum.gorev_cubugu_kuruldu {
-            durum.bildir(hwnd, NIM_ADD);
+            durum.bildir(hwnd, NIM_ADD, None);
             return 0;
         }
         // SAFETY: Mesaj olduğu gibi Windows'un öntanımlı işleyicisine geçer.
@@ -290,10 +306,10 @@ mod imp {
 
         #[test]
         fn uzun_ipucu_sifirla_biter_ve_karakter_bolunmez() {
-            let alan = ipucu_alani(&format!("{}😀", "ş".repeat(126)));
+            let alan: [u16; 128] = sabit_alan(&format!("{}😀", "ş".repeat(126)));
             assert_eq!(alan[125], u16::try_from('ş').unwrap());
             assert_eq!(&alan[126..], &[0, 0]);
-            let kisa = ipucu_alani("Kilim");
+            let kisa: [u16; 64] = sabit_alan("Kilim");
             assert_eq!(String::from_utf16_lossy(&kisa[..5]), "Kilim");
             assert_eq!(kisa[5], 0);
         }

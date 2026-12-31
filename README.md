@@ -47,6 +47,7 @@
 - **Pano:** Seçilen metin seçim bitince panoya alınır. Panoda görsel varsa yapıştırınca `%LOCALAPPDATA%\kilim-ucbirim\yapistirilan` altına PNG yazılır ve yolu yapıştırılır; 30 günden eski görseller silinir. Gezgin'de kopyalanan dosyalar (görsel, video vb.) kopyalanmadan kendi yollarıyla yapıştırılır.
 - **Tepsi ve gizli sekmeler:** Tesbih boncuğu simgesinden pencere geri çağrılır. Başka programların açtığı konsollar öne geçebilir, arka planda ya da gizli açılabilir.
 - **Tek pencere:** Kilim açıkken yapılan her yeni açılış ayrı pencere yerine o pencerede sekme olur. Pencere yönetici yetkiliyse sekme de öyledir; başka programların açtığı konsollar ise kendi yetkileriyle kalır. Dışarıdan yalnız “bu klasörde sekme aç” ve “bu hazır konsolu devral” istekleri kabul edilir, komut kabul edilmez. Buna karşın aynı kullanıcının yetkisiz bir programı, yönetici penceresinde boş bir kabuk açtırabilir; istemiyorsanız `tek_pencere` ayarını kapatın. Tek seferlik ayrı pencere: `kilim-ucbirim --yeni-pencere`. Yetkisiz bir pencere açıkken yönetici olarak başlatılan Kilim kendi penceresini açar.
+- **İş bitti bildirimi:** 30 saniyeden uzun süren bir komut bitince ya da Claude Code sırayı size bırakınca, o sekmeye bakmıyorsanız Windows bildirimi gelir; tıklayınca sekmesi açılır. Komutlar PowerShell, CMD ve Bash'in öntanımlı istemlerinde tanınır; özelleştirilmiş istemlerde yalnız başlığında ilerleme simgesi gösteren programlar izlenir.
 - **Sekmeleri geri açma:** Kilim kapanırken açık olan sekmeler, bölmeler ve klasörleri sonraki açılışta geri gelir. İçinde Claude Code çalışan sekme, ona ilk geçişinizde aynı oturumu `claude --resume` ile sürdürür; böylece oturumların hepsi birden belleğe yüklenmez. Ekrandaki eski çıktı ve Claude'u başlatırken verdiğiniz ek seçenekler geri gelmez. Kayıt `%APPDATA%\kilim-ucbirim\sekmeler.toml` dosyasındadır; `sekmeleri_geri_ac` ayarı kapatılınca boşaltılır. `--yeni-pencere` ile açılan pencere sekmeleri ne geri açar ne kaydeder.
 - **Yerel komut köprüsü:** `kilim-kopru.exe` ayrı istemcidir. Ayarlarda açıkça etkinleştirilmedikçe köprü kapalıdır; yalnız geri döngüye bağlanır ve bağlantıda jeton ister. Jetonu paylaşmayın. Jeton bir yetki sınırı değil, kaza önleyicidir: aynı Windows kullanıcısıyla çalışan her program jeton dosyasını okuyabilir. Köprünün erişimi, açık uçbirim oturumlarında komut çalıştırmayı kapsar; yalnız güvendiğiniz yerel istemciler için açın. Ayrıntı: [Komut köprüsü](#komut-köprüsü-kilim-kopru).
 
@@ -136,6 +137,7 @@ Ayarlar penceresindeki seçeneklerin çoğu `ucbirim.toml` içinde düz alan ola
 | `uygulama_sekmesi` | `one_gecir` | başka programın açtığı konsol: `one_gecir`, `arka_planda`, `gizli` |
 | `tek_pencere` | `true` | sonraki açılışlar açık pencerede sekme olsun (yeniden başlatınca geçerli) |
 | `tepsi_simgesi` | `true` | tepside tesbih boncuğu |
+| `is_bildirimi` | `true` | uzun iş bitince haber ver |
 | `kapatinca_tepsiye` | `false` | pencere kapanınca sekmeler tepside sürsün |
 | `[[ozel_kabuklar]]` | yok | `id`, `ad`, `program`, `argumanlar`, `baslangic_dizini` |
 
