@@ -7,6 +7,7 @@ pub mod ayar;
 pub mod birakma;
 pub mod cerceve;
 pub mod dugmeler;
+pub mod surec;
 pub mod tasarim;
 pub mod tepsi;
 pub mod wgpu_kur;

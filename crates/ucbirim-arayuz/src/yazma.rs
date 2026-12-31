@@ -1,12 +1,13 @@
 //! Pencerenin altındaki çok satırlı yazma satırı. CLI'nın kendi girdi satırına ektir: gönderilen
 //! metin oraya, imlecin bulunduğu yere (orada yazı varsa arkasına) işlenir.
 
+use crate::dikte::{Dikte, Gorunum};
 use egui::{
     Event, Frame, Key, Margin, Modifiers, Panel, Rect, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
 use kilim_pencere::TasarimPaleti;
 use kilim_tema::{Rol, dugme};
-use ucbirim_ayar::ArayuzDili;
+use ucbirim_ayar::{Ayarlar, Eylem};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum YazmaEylemi {
@@ -16,6 +17,8 @@ pub(crate) enum YazmaEylemi {
     Ekle,
     /// Panodan yapıştırma iste (`Event::Paste` / `Event::PasteImage` sonraki karede gelir).
     PanoIste,
+    /// Sesle yazmayı başlat ya da bitir.
+    Dikte,
 }
 
 #[derive(Default)]
@@ -32,6 +35,7 @@ pub(crate) struct YazmaSatiri {
     pub(crate) ertelenen: Vec<Event>,
     /// CLI'nın gösterdiği soluk öneri; taslak boşken ipucu olarak görünür.
     pub(crate) oneri: Option<String>,
+    pub(crate) dikte: Dikte,
 }
 
 pub(crate) fn gonderme_tusu_mu(olay: &Event) -> bool {
@@ -104,7 +108,13 @@ impl YazmaSatiri {
             Key::X if ctrl => Ok(Event::Cut),
             Key::V if ctrl => Err(Some(YazmaEylemi::PanoIste)),
             // Esc'te egui odağı kendisi bırakır; tuş uçbirime de gidip çalışan işi kesmesin.
-            Key::Escape => Err(None),
+            // Sesle yazarken Esc önce kaydı atar, odak kutuda kalır.
+            Key::Escape => {
+                if self.dikte.vazgec() {
+                    self.odaklan();
+                }
+                Err(None)
+            }
             Key::Tab if *modifiers == Modifiers::NONE && self.taslak.is_empty() => {
                 let Some(oneri) = self.oneri.take() else {
                     return Ok(olay);
@@ -120,8 +130,9 @@ impl YazmaSatiri {
         &mut self,
         ui: &mut Ui,
         palet: &TasarimPaleti,
-        dil: ArayuzDili,
+        ayar: &Ayarlar,
     ) -> Option<YazmaEylemi> {
+        let dil = ayar.arayuz_dili;
         let mut eylem = None;
         let panel = Panel::bottom("ucbirim-yazma-paneli")
             .show_separator_line(false)
@@ -142,7 +153,7 @@ impl YazmaSatiri {
                         .to_owned(),
                 };
                 ui.horizontal(|ui| {
-                    let kutu_w = (ui.available_width() - 84.0).max(120.0);
+                    let kutu_w = (ui.available_width() - 176.0).max(120.0);
                     ScrollArea::vertical()
                         .id_salt("ucbirim-yazma-kaydirma")
                         .max_width(kutu_w)
@@ -161,6 +172,32 @@ impl YazmaSatiri {
                             }
                             self.odakta = yanit.has_focus();
                         });
+                    let (konus, acik) = match self.dikte.gorunum() {
+                        Gorunum::Bos => (dil.metin("Konuş", "Dictate").to_owned(), true),
+                        Gorunum::Dinliyor(sure) => {
+                            let sn = sure.as_secs();
+                            let bitir = dil.metin("Bitir", "Stop");
+                            (format!("{bitir} {}:{:02}", sn / 60, sn % 60), true)
+                        }
+                        Gorunum::Yaziyor => (dil.metin("Yazıyor…", "Writing…").to_owned(), false),
+                    };
+                    let rol = match self.dikte.gorunum() {
+                        Gorunum::Dinliyor(_) => Rol::DugmeBirincil,
+                        _ => Rol::DugmeIkincil,
+                    };
+                    if ui
+                        .add_enabled(acik, dugme(ui, rol, konus).min_size(egui::vec2(84.0, 0.0)))
+                        .on_hover_text(ayar.kisayollar.ipucu(
+                            dil.metin(
+                                "Mikrofonla yaz: bas, konuş, yeniden bas. Esc vazgeçer",
+                                "Dictate: press, speak, press again. Esc cancels",
+                            ),
+                            Eylem::Dikte,
+                        ))
+                        .clicked()
+                    {
+                        eylem = Some(YazmaEylemi::Dikte);
+                    }
                     if ui
                         .add_enabled(
                             !self.taslak.trim().is_empty(),

@@ -82,6 +82,7 @@
 | Tümünü seç / ekranı temizle | `Ctrl+Shift+A` / `Ctrl+Shift+L` |
 | Dizin yer imlerini göster / geçerli dizini kaydet | `Ctrl+Shift+J` / `Ctrl+Shift+K` |
 | Yazma satırını aç / odağı satır ile uçbirim arasında değiştir | `Ctrl+Shift+Y` |
+| Yazma satırına sesle yaz: başlat / bitir (`Esc` vazgeçer) | `Ctrl+Shift+Space` |
 | Yazma satırı: gönder / göndermeden ekle / uçbirime dön | `Ctrl+Enter` / `Ctrl+Shift+Enter` / `Esc` |
 | Gizli sekmeleri göster | `Ctrl+Shift+G` |
 | Yapıştırma onayı: olduğu gibi / tek satır / iptal | `Ctrl+Enter` / `Alt+T` / `Esc` |
@@ -142,6 +143,17 @@ Ayarlar penceresindeki seçeneklerin çoğu `ucbirim.toml` içinde düz alan ola
 | `is_bildirimi` | `true` | uzun iş bitince haber ver |
 | `kapatinca_tepsiye` | `false` | pencere kapanınca sekmeler tepside sürsün |
 | `[[ozel_kabuklar]]` | yok | `id`, `ad`, `program`, `argumanlar`, `baslangic_dizini` |
+
+### Sesle yazma
+
+Yazma satırındaki **Konuş** düğmesi (`Ctrl+Shift+Space`) mikrofonu açar; yeniden basınca söz yazıya çevrilip satıra eklenir. Kendiliğinden gönderilmez. Ses diske yazılmaz ve bilgisayardan çıkmaz: çeviriyi yerelde çalışan [whisper.cpp](https://github.com/ggml-org/whisper.cpp) yapar.
+
+Motor ve model Kilim’le gelmez. `%LOCALAPPDATA%\kilim-ucbirim\dikte` klasörüne şunları koyun:
+
+- `whisper-server.exe` ve yanındaki DLL’ler (ekran kartı için Vulkan derlemesi önerilir),
+- `model.bin`: bir GGML whisper modeli; Türkçe için `ggml-large-v3-turbo-q5_0.bin` önerilir.
+
+Model ilk konuşmada yüklenir, 6 dakika kullanılmazsa bellekten çıkar. Bir kayıt en çok 5 dakika sürer.
 
 ### Komut köprüsü (`kilim-kopru`)
 

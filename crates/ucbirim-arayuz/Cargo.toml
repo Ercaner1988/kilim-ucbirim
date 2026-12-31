@@ -7,6 +7,7 @@ description = "Sekmeli ve bölünmüş Kilim uçbirim arayüzü: sekme çubuğu,
 
 [dependencies]
 arboard = { version = "3.7", default-features = false }
+cpal = "0.18"
 egui.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 kilim-pencere = { path = "../kilim-pencere" }
