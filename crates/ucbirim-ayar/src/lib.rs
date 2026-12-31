@@ -69,6 +69,28 @@ pub enum UygulamaSekmesi {
     Gizli,
 }
 
+/// Sesle yazılan söz ne zaman yazıya çevrilsin?
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DikteKipi {
+    /// Uzun konuşma sürerken, duraklamalardan bölünerek; bitince daha az beklenir.
+    #[default]
+    Parcali,
+    /// Bitince bir kerede; motor sözün tamamını bağlamıyla görür.
+    Toplu,
+}
+
+/// Sesle yazma hangi modelle çevirsin?
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DikteModeli {
+    /// Büyük model (`model.bin`).
+    #[default]
+    Dogru,
+    /// Küçük model (`model-hizli.bin`): çabuk biter, daha çok yanılır.
+    Hizli,
+}
+
 /// Kullanıcı arayüzünün kayıtlı dili. Eski ayarlarda Türkçe korunur.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -127,6 +149,8 @@ pub struct Ayarlar {
     pub kopru_etkin: bool,
     /// Pencerenin altında çok satırlı yazma satırı gösterilsin mi (`Ctrl+Enter` gönderir)?
     pub yazma_satiri: bool,
+    pub dikte_kipi: DikteKipi,
+    pub dikte_modeli: DikteModeli,
     /// Fareyle seçilen metin seçim bitince kendiliğinden panoya alınsın mı?
     pub secince_kopyala: bool,
     pub uygulama_sekmesi: UygulamaSekmesi,
@@ -165,6 +189,8 @@ impl Default for Ayarlar {
             terminal_zemin_opakligi: ZEMIN_OPAKLIGI_ENCOK,
             kopru_etkin: false,
             yazma_satiri: false,
+            dikte_kipi: DikteKipi::Parcali,
+            dikte_modeli: DikteModeli::Dogru,
             secince_kopyala: true,
             uygulama_sekmesi: UygulamaSekmesi::OneGecir,
             tepsi_simgesi: true,
@@ -567,16 +593,22 @@ mod sinama {
         assert!(!eski.yazma_satiri && eski.secince_kopyala);
         assert!(eski.tepsi_simgesi && !eski.kapatinca_tepsiye && eski.tek_pencere);
         assert_eq!(eski.uygulama_sekmesi, UygulamaSekmesi::OneGecir);
+        assert_eq!(eski.dikte_kipi, DikteKipi::Parcali);
+        assert_eq!(eski.dikte_modeli, DikteModeli::Dogru);
 
         let secili = Ayarlar {
             yazma_satiri: true,
             secince_kopyala: false,
             uygulama_sekmesi: UygulamaSekmesi::Gizli,
+            dikte_kipi: DikteKipi::Toplu,
+            dikte_modeli: DikteModeli::Hizli,
             kapatinca_tepsiye: true,
             ..Default::default()
         };
         let metin = toml::to_string_pretty(&secili).unwrap();
         assert!(metin.contains("uygulama_sekmesi = \"gizli\""));
+        assert!(metin.contains("dikte_kipi = \"toplu\""));
+        assert!(metin.contains("dikte_modeli = \"hizli\""));
         assert_eq!(toml::from_str::<Ayarlar>(&metin).unwrap(), secili);
     }
 

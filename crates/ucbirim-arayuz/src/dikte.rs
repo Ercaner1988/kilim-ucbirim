@@ -2,7 +2,7 @@
 //! sunucusunda yazıya çevrilir. Ses diske yazılmaz ve bilgisayardan çıkmaz.
 //!
 //! Motor ve model Kilim'le gelmez: `%LOCALAPPDATA%\kilim-ucbirim\dikte` içinde
-//! `whisper-server.exe` ve `model.bin` aranır.
+//! `whisper-server.exe` ile seçilen model (`model.bin` ya da `model-hizli.bin`) aranır.
 
 use parking_lot::Mutex;
 use std::collections::VecDeque;
@@ -12,20 +12,43 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
-use ucbirim_ayar::ArayuzDili;
+use ucbirim_ayar::{ArayuzDili, Ayarlar, DikteKipi, DikteModeli};
 
 /// Whisper'ın beklediği örnekleme hızı; Windows mikrofonu buna kendisi çevirir.
 const HIZ: u32 = 16_000;
 /// Unutulan mikrofon sonsuza dek dinlemesin.
 const EN_UZUN: Duration = Duration::from_secs(5 * 60);
 const EN_KISA: Duration = Duration::from_millis(400);
+/// Motor 30 saniyeye kadar her sese aynı süreyi harcar. Kısa parça bekleyişi azaltmaz, artırır;
+/// parça bu yüzden bir pencereyi doldurmaya yakın seçilir.
+const PARCA_EN_AZ: usize = 20 * HIZ as usize;
+const PARCA_EN_COK: usize = 28 * HIZ as usize;
+const PARCA_BAKIS: Duration = Duration::from_millis(300);
 /// Bundan sessiz kayıtta söz yoktur; whisper sessizliğe metin uydurabilir.
 const SESSIZLIK: u16 = 330;
 /// Model belleği tutar (yaklaşık 0,8 GB); bu kadar kullanılmazsa sunucu kapanır.
 const BOSTA_KAPAT: Duration = Duration::from_secs(6 * 60);
 const ACILIS_SINIRI: Duration = Duration::from_secs(60);
+
+/// Kullanıcının sesle yazma ayarları.
+#[derive(Clone, Copy)]
+pub(crate) struct Secim {
+    dil: ArayuzDili,
+    kip: DikteKipi,
+    model: DikteModeli,
+}
+
+impl From<&Ayarlar> for Secim {
+    fn from(a: &Ayarlar) -> Self {
+        Self {
+            dil: a.arayuz_dili,
+            kip: a.dikte_kipi,
+            model: a.dikte_modeli,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(crate) enum DikteHatasi {
@@ -84,6 +107,12 @@ impl Drop for Mikrofon {
     }
 }
 
+/// `bitir`e yazılınca kalan söz de çevrilir, düşürülünce iş bırakılır.
+struct Parcali {
+    bitir: Sender<()>,
+    sonuc: Receiver<Result<String, DikteHatasi>>,
+}
+
 #[derive(Default)]
 enum Durum {
     #[default]
@@ -92,6 +121,8 @@ enum Durum {
         mikrofon: Mikrofon,
         kayit: Arc<Mutex<Kayit>>,
         bas: Instant,
+        /// Konuşma sürerken çeviren iş parçacığı; toplu kipte yoktur.
+        parcali: Option<Parcali>,
     },
     Yaziyor(Receiver<Result<String, DikteHatasi>>),
 }
@@ -119,34 +150,41 @@ impl Dikte {
     }
 
     /// Boştaysa dinlemeye başlar, dinliyorsa bitirip yazıya çevirir. Çevirirken bir şey yapmaz.
-    pub(crate) fn degistir(&mut self, dil: ArayuzDili) -> Result<(), DikteHatasi> {
+    pub(crate) fn degistir(&mut self, secim: Secim) -> Result<(), DikteHatasi> {
         match std::mem::take(&mut self.durum) {
             Durum::Bos => {
                 // Model konuşma sürerken yüklensin; bitince beklenmesin.
-                sunucuyu_hazirla(&dikte_klasoru())?;
-                self.durum = dinle()?;
+                sunucuyu_hazirla(&dikte_klasoru(), secim.model)?;
+                self.durum = dinle(secim)?;
             }
             Durum::Dinliyor {
                 mikrofon,
                 kayit,
                 bas,
+                parcali,
             } => {
                 drop(mikrofon);
                 let sure = bas.elapsed();
-                let kayit = std::mem::take(&mut *kayit.lock());
-                if let Some(e) = kayit.hata {
+                if let Some(e) = kayit.lock().hata.take() {
                     return Err(DikteHatasi::Mikrofon(e));
                 }
                 // Yanlışlıkla iki kez basıldı.
                 if sure < EN_KISA {
                     return Ok(());
                 }
-                if !ses_var_mi(&kayit.ornekler) {
+                if !ses_var_mi(&kayit.lock().ornekler) {
                     return Err(DikteHatasi::SesYok);
                 }
+                if let Some(p) = parcali
+                    && p.bitir.send(()).is_ok()
+                {
+                    self.durum = Durum::Yaziyor(p.sonuc);
+                    return Ok(());
+                }
+                let ornekler = std::mem::take(&mut kayit.lock().ornekler);
                 let (gonder, al) = channel();
                 std::thread::spawn(move || {
-                    let sonuc = yaziya_cevir(&kayit.ornekler, dil);
+                    let sonuc = yaziya_cevir(&ornekler, secim);
                     // Alıcı yoksa kullanıcı vazgeçmiştir; metin atılır.
                     drop(gonder.send(sonuc));
                 });
@@ -163,14 +201,14 @@ impl Dikte {
     }
 
     /// Her karede çağrılır: süresi dolan kaydı bitirir, hazır metni bir kez verir.
-    pub(crate) fn sonuc(&mut self, dil: ArayuzDili) -> Option<Result<String, DikteHatasi>> {
+    pub(crate) fn sonuc(&mut self, secim: Secim) -> Option<Result<String, DikteHatasi>> {
         match &self.durum {
             Durum::Bos => None,
             Durum::Dinliyor { bas, kayit, .. } => {
                 if bas.elapsed() < EN_UZUN && kayit.lock().hata.is_none() {
                     return None;
                 }
-                self.degistir(dil).err().map(Err)
+                self.degistir(secim).err().map(Err)
             }
             Durum::Yaziyor(al) => {
                 let sonuc = match al.try_recv() {
@@ -195,7 +233,7 @@ fn dikte_klasoru() -> PathBuf {
         .join("dikte")
 }
 
-fn dinle() -> Result<Durum, DikteHatasi> {
+fn dinle(secim: Secim) -> Result<Durum, DikteHatasi> {
     let kayit = Arc::new(Mutex::new(Kayit::default()));
     let mikrofon = Mikrofon {
         dur: Arc::new(AtomicBool::new(false)),
@@ -215,11 +253,104 @@ fn dinle() -> Result<Durum, DikteHatasi> {
         Ok(Err(e)) => return Err(DikteHatasi::Mikrofon(e)),
         Err(e) => return Err(DikteHatasi::Mikrofon(e.to_string())),
     }
+    let parcali = (secim.kip == DikteKipi::Parcali).then(|| {
+        let (bitir, bitti) = channel();
+        let (gonder, sonuc) = channel();
+        let kayit = Arc::clone(&kayit);
+        std::thread::spawn(move || {
+            if let Some(s) = parca_parca(&kayit, &bitti, |ses| yaziya_cevir(ses, secim)) {
+                // Alıcı yoksa kullanıcı vazgeçmiştir; metin atılır.
+                drop(gonder.send(s));
+            }
+        });
+        Parcali { bitir, sonuc }
+    });
     Ok(Durum::Dinliyor {
         mikrofon,
         kayit,
         bas: Instant::now(),
+        parcali,
     })
+}
+
+/// Kayıt sürerken duraklamalardan böldüğü parçaları, `bitti` gelince de kalanı çevirir.
+/// Kullanıcı vazgeçtiyse `None`.
+fn parca_parca(
+    kayit: &Mutex<Kayit>,
+    bitti: &Receiver<()>,
+    cevir: impl Fn(&[i16]) -> Result<String, DikteHatasi>,
+) -> Option<Result<String, DikteHatasi>> {
+    let mut metinler: Vec<String> = Vec::new();
+    let mut bas = 0;
+    loop {
+        let son = match bitti.recv_timeout(PARCA_BAKIS) {
+            Ok(()) => true,
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => return None,
+        };
+        let parca = {
+            let k = kayit.lock();
+            let kalan = &k.ornekler[bas..];
+            let boy = if son {
+                kalan.len()
+            } else {
+                kesme_yeri(kalan).unwrap_or(0)
+            };
+            kalan[..boy].to_vec()
+        };
+        if ses_var_mi(&parca) {
+            match cevir(&parca) {
+                Ok(m) if m.is_empty() => {}
+                Ok(m) => metinler.push(m),
+                Err(e) if son => return Some(Err(e)),
+                // Söz yitmesin: parça kayıtta durur, sonra yeniden denenir.
+                Err(_) => continue,
+            }
+        }
+        bas += parca.len();
+        if son {
+            return Some(Ok(metinler.join(" ")));
+        }
+    }
+}
+
+/// Konuşmanın bölünebileceği duraklamanın ortası: bir pencereye sığan son duraklama, yoksa
+/// sonraki ilk duraklama. Eşik ortamın gürültüsüne göre seçilir.
+fn kesme_yeri(ornekler: &[i16]) -> Option<usize> {
+    const KARE: usize = HIZ as usize * 30 / 1000;
+    /// 0,6 saniye: sözcük arası değil, tümce arası.
+    const DURAKLAMA: usize = 20;
+    if ornekler.len() < PARCA_EN_AZ {
+        return None;
+    }
+    let guc: Vec<u64> = ornekler
+        .chunks(KARE)
+        .map(|k| {
+            k.iter()
+                .map(|s| u64::from(s.unsigned_abs()).pow(2))
+                .sum::<u64>()
+                / KARE as u64
+        })
+        .map(u64::isqrt)
+        .collect();
+    let mut sirali = guc.clone();
+    sirali.sort_unstable();
+    let (sessiz, gur) = (sirali[sirali.len() / 10], sirali[sirali.len() * 9 / 10]);
+    let esik = (sessiz * 3).max(u64::from(SESSIZLIK) / 3).min(gur / 4);
+    let mut secilen = None;
+    let mut kare = 0;
+    for dizi in guc.chunk_by(|a, b| (*a <= esik) == (*b <= esik)) {
+        let orta = (kare + dizi.len() / 2) * KARE;
+        kare += dizi.len();
+        if dizi[0] > esik || dizi.len() < DURAKLAMA || orta < PARCA_EN_AZ {
+            continue;
+        }
+        if orta > PARCA_EN_COK {
+            return secilen.or(Some(orta));
+        }
+        secilen = Some(orta);
+    }
+    secilen
 }
 
 #[cfg(not(windows))]
@@ -346,6 +477,7 @@ fn omrunu_bagla(_cocuk: &Child) -> Result<(), DikteHatasi> {
 struct Sunucu {
     cocuk: Child,
     kapi: u16,
+    model: DikteModeli,
     son: Instant,
 }
 
@@ -360,18 +492,23 @@ impl Drop for Sunucu {
 /// Bütün pencereler aynı sunucuyu kullanır.
 static SUNUCU: Mutex<Option<Sunucu>> = Mutex::new(None);
 
-/// Sunucu çalışmıyorsa başlatır; hazır olmasını beklemez.
-fn sunucuyu_hazirla(klasor: &Path) -> Result<u16, DikteHatasi> {
+/// Sunucu seçilen modelle çalışmıyorsa başlatır; hazır olmasını beklemez.
+fn sunucuyu_hazirla(klasor: &Path, secilen: DikteModeli) -> Result<u16, DikteHatasi> {
     let motor = |e: std::io::Error| DikteHatasi::Motor(e.to_string());
     let mut sunucu = SUNUCU.lock();
     if let Some(s) = sunucu.as_mut()
+        && s.model == secilen
         && matches!(s.cocuk.try_wait(), Ok(None))
     {
         s.son = Instant::now();
         return Ok(s.kapi);
     }
     *sunucu = None;
-    let (program, model) = (klasor.join("whisper-server.exe"), klasor.join("model.bin"));
+    let dosya = match secilen {
+        DikteModeli::Dogru => "model.bin",
+        DikteModeli::Hizli => "model-hizli.bin",
+    };
+    let (program, model) = (klasor.join("whisper-server.exe"), klasor.join(dosya));
     if let Some(yok) = [&program, &model].into_iter().find(|y| !y.is_file()) {
         return Err(DikteHatasi::KurulumYok(yok.clone()));
     }
@@ -409,6 +546,7 @@ fn sunucuyu_hazirla(klasor: &Path) -> Result<u16, DikteHatasi> {
     let yeni = Sunucu {
         cocuk: komut.spawn().map_err(motor)?,
         kapi,
+        model: secilen,
         son: Instant::now(),
     };
     omrunu_bagla(&yeni.cocuk)?;
@@ -451,10 +589,10 @@ fn baglan(kapi: u16) -> Result<TcpStream, DikteHatasi> {
     }
 }
 
-fn yaziya_cevir(ornekler: &[i16], dil: ArayuzDili) -> Result<String, DikteHatasi> {
-    let kapi = sunucuyu_hazirla(&dikte_klasoru())?;
+fn yaziya_cevir(ornekler: &[i16], secim: Secim) -> Result<String, DikteHatasi> {
+    let kapi = sunucuyu_hazirla(&dikte_klasoru(), secim.model)?;
     let akis = baglan(kapi)?;
-    iste(akis, &wav(ornekler), dil).map_err(|e| DikteHatasi::Motor(e.to_string()))
+    iste(akis, &wav(ornekler), secim.dil).map_err(|e| DikteHatasi::Motor(e.to_string()))
 }
 
 fn iste(mut akis: TcpStream, wav: &[u8], dil: ArayuzDili) -> std::io::Result<String> {
@@ -582,6 +720,73 @@ mod sinama {
         assert!(ses_var_mi(&[i16::MIN]));
     }
 
+    /// `(saniye, genlik)` parçalarından kare dalga.
+    fn ses(parcalar: &[(f32, i16)]) -> Vec<i16> {
+        let dalga = |(sn, g): &(f32, i16)| {
+            let (n, g) = ((sn * HIZ as f32) as usize, *g);
+            (0..n).map(move |i| if i / 40 % 2 == 0 { g } else { -g })
+        };
+        parcalar.iter().flat_map(dalga).collect()
+    }
+
+    #[test]
+    fn uzun_konusma_yalniz_duraklamadan_bolunur() {
+        let sn = |v: &[(f32, i16)]| kesme_yeri(&ses(v)).map(|n| n as f32 / HIZ as f32);
+        let yakin =
+            |v: Option<f32>, b: f32| assert!(v.is_some_and(|v| (v - b).abs() < 0.1), "{v:?}");
+        assert_eq!(sn(&[(10.0, 3000), (1.0, 20), (5.0, 3000)]), None, "kısa");
+        assert_eq!(sn(&[(40.0, 3000)]), None, "duraklama yok");
+        assert_eq!(
+            sn(&[(21.0, 3000), (0.3, 20), (5.0, 3000)]),
+            None,
+            "sözcük arası"
+        );
+        yakin(sn(&[(21.0, 3000), (1.0, 20), (3.0, 3000)]), 21.5);
+        // Gürültülü oda.
+        yakin(sn(&[(21.0, 3000), (1.0, 400), (3.0, 3000)]), 21.5);
+        // Pencereye sığan son duraklama; sığan yoksa sonraki ilk duraklama.
+        let iki = [
+            (21.0, 3000),
+            (1.0, 20),
+            (3.0, 3000),
+            (1.0, 20),
+            (9.0, 3000),
+            (1.0, 20),
+        ];
+        yakin(sn(&iki), 25.5);
+        yakin(sn(&[(31.0, 3000), (1.0, 20), (4.0, 3000), (1.0, 20)]), 31.5);
+    }
+
+    #[test]
+    fn parcalar_sirayla_birlesir_ve_hata_soz_yitirmez() {
+        let ornekler = ses(&[(21.0, 3000), (1.0, 20), (4.0, 3000)]);
+        let toplam = ornekler.len();
+        let kayit = Mutex::new(Kayit {
+            ornekler,
+            hata: None,
+        });
+        let (bitir, bitti) = channel();
+        let boylar = Mutex::new(Vec::new());
+        let sonuc = parca_parca(&kayit, &bitti, |ses| {
+            let mut b = boylar.lock();
+            b.push(ses.len());
+            match b.len() {
+                1 => return Err(DikteHatasi::Motor("geçici".into())),
+                2 => bitir.send(()).unwrap(),
+                _ => {}
+            }
+            Ok(format!("p{}", b.len()))
+        });
+        assert_eq!(sonuc.unwrap().unwrap(), "p2 p3");
+        let boylar = boylar.into_inner();
+        assert_eq!(boylar[0], boylar[1], "aynı parça yeniden denenir");
+        assert_eq!(boylar[1] + boylar[2], toplam, "söz atlanmaz");
+
+        let (bitir, bitti) = channel::<()>();
+        drop(bitir);
+        assert!(parca_parca(&kayit, &bitti, |_| unreachable!()).is_none());
+    }
+
     #[test]
     fn yanit_metni_tek_satira_iner_hata_metin_sayilmaz() {
         let iyi = "HTTP/1.1 200 OK\r\nA: b\r\n\r\n{\"text\":\" Kilim'i aç,\\n  çöz.\\n\"}";
@@ -602,10 +807,21 @@ mod sinama {
     #[test]
     fn kurulu_degilse_eksik_dosya_soylenir() {
         let klasor = std::env::temp_dir().join("kilim-dikte-olmayan-klasor");
-        let Err(DikteHatasi::KurulumYok(yol)) = sunucuyu_hazirla(&klasor) else {
-            panic!("kurulum yokken sunucu başladı");
+        let yok = |k: &Path, m| match sunucuyu_hazirla(k, m) {
+            Err(DikteHatasi::KurulumYok(yol)) => yol,
+            _ => panic!("kurulum yokken sunucu başladı"),
         };
-        assert_eq!(yol, klasor.join("whisper-server.exe"));
+        let program = klasor.join("whisper-server.exe");
+        assert_eq!(yok(&klasor, DikteModeli::Dogru), program);
+        // Hızlı model ayrı dosyadır; yoksa sessizce büyüğüne düşülmez.
+        let yarim = std::env::temp_dir().join(format!("kilim-dikte-yarim-{}", std::process::id()));
+        std::fs::create_dir_all(&yarim).unwrap();
+        for ad in ["whisper-server.exe", "model.bin"] {
+            std::fs::write(yarim.join(ad), b"").unwrap();
+        }
+        let hizli = yok(&yarim, DikteModeli::Hizli);
+        std::fs::remove_dir_all(&yarim).unwrap();
+        assert_eq!(hizli, yarim.join("model-hizli.bin"));
     }
 
     #[test]
