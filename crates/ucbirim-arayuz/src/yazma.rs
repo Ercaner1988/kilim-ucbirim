@@ -55,8 +55,9 @@ pub(crate) fn metin_girdisi_mi(olay: &Event) -> bool {
 }
 
 impl YazmaSatiri {
-    fn kimlik() -> egui::Id {
-        egui::Id::unique("ucbirim-yazma-satiri")
+    /// Her pencerenin kutusu ayrıdır: imleç yeri ve geri alma geçmişi karışmasın.
+    fn kimlik(ctx: &egui::Context) -> egui::Id {
+        egui::Id::unique(("ucbirim-yazma-satiri", ctx.viewport_id()))
     }
 
     /// Bırakılan dosyaların yollarını taslağın sonuna ekler ve kutuya odaklanır.
@@ -74,7 +75,8 @@ impl YazmaSatiri {
     }
 
     pub(crate) fn odagi_birak(&mut self, ctx: &egui::Context) {
-        ctx.memory_mut(|m| m.surrender_focus(Self::kimlik()));
+        let kimlik = Self::kimlik(ctx);
+        ctx.memory_mut(|m| m.surrender_focus(kimlik));
         self.odakta = false;
         self.odak_iste = false;
     }
@@ -148,7 +150,7 @@ impl YazmaSatiri {
                         .show(ui, |ui| {
                             let yanit = ui.add(
                                 TextEdit::multiline(&mut self.taslak)
-                                    .id(Self::kimlik())
+                                    .id(Self::kimlik(ui.ctx()))
                                     .hint_text(RichText::new(ipucu).color(palet.soluk))
                                     .desired_width(kutu_w)
                                     .desired_rows(2)

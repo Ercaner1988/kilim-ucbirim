@@ -40,6 +40,7 @@
 
 - **Dizin yer imleri:** Alt çubuktaki `★` ile geçerli dizini kaydedin; **Yer İmleri** menüsünden seçerek o dizinde yeni kabuk açın.
 - **Sekmeler, bölmeler ve Buyruk Paleti:** Kabuk profilleri, sürükle-sırala, geçmişte arama ve fare ipuçlarında görünen etkin kısayollar.
+- **Sekmeyi başka pencereye taşıma:** Sekmeyi şeritte sürükleyerek sıralayın; şeridin altına ya da pencerenin dışına bırakınca ayrı pencere olur, başka bir Kilim penceresinin üstüne bırakınca oraya geçer. İçinde çalışan iş durmaz, ekran geçmişi korunur. Aynısı sağ tık menüsünden ve `Ctrl+Shift+E` ile yapılır. Pencereler sonraki açılışta sekmeleriyle geri gelir, yerleri hatırlanmaz. `--yeni-pencere` ile açılan pencere ayrı bir programdır; onunla sekme alışverişi yapılamaz.
 - **Windows kabukları:** Windows PowerShell, CMD, PowerShell 7 (`pwsh`), Git Bash, kurulu her WSL dağıtımı ve Visual Studio Developer Command Prompt / PowerShell kendiliğinden algılanır; `ucbirim.toml` içindeki `[[ozel_kabuklar]]` ile kendi profillerinizi ekleyebilirsiniz. Alacritty’nin `terminal.shell` tercihi de bir profil olarak okunur ve Ayarlarda kabuk seçilmediyse varsayılan olur.
 - **Dizin izleme:** Kabuk OSC 7 ya da OSC 9;9 ile çalışma dizinini bildirdiğinde alt çubuk, yer imleri ve “bu dizinde yeni sekme” onu kullanır. Sürükle-bırakılan yollar kabuk türüne göre tırnaklanır. Yazma satırı odaktaysa ya da dosya üstüne bırakılırsa yol oraya, değilse uçbirime gider; yönetici penceresi de Gezgin'den bırakılanı alır.
 - **Kilim görünümü:** Açık/koyu tema, boncuk düğmeleri, ayarlanabilir renk ve saydamlık, kesirli DPI’da hücre hizası.
@@ -76,6 +77,7 @@
 | Etkin sekmeyi yeniden adlandır / çoğalt / kapat | `Ctrl+Shift+F2` / `Ctrl+Shift+F3` / `Ctrl+Shift+F4` |
 | Sağdaki / diğer sekmeleri kapat | `Ctrl+Shift+F5` / `Ctrl+Shift+F6` |
 | Etkin sekmeyi sola / sağa taşı | `Ctrl+Shift+F7` / `Ctrl+Shift+F8` |
+| Etkin sekmeyi yeni pencereye taşı | `Ctrl+Shift+E` |
 | Çalışma dizinini değiştir / Gezginde aç / panoya al / üst dizine geç | `Ctrl+Shift+F9` / `Ctrl+Shift+F10` / `Ctrl+Shift+F11` / `Ctrl+Shift+F12` |
 | Tümünü seç / ekranı temizle | `Ctrl+Shift+A` / `Ctrl+Shift+L` |
 | Dizin yer imlerini göster / geçerli dizini kaydet | `Ctrl+Shift+J` / `Ctrl+Shift+K` |
@@ -103,7 +105,7 @@ Varsayılan eşlemeler kabuğun `Ctrl+C`, `Ctrl+D`, `Ctrl+R` ve `Ctrl+L` gibi tu
 `buyruk_paleti`, `ayarlar`, `hakkinda`, `gecmiste_ara`, `gecmiste_geri_ara`,
 `dizin_secerek_yeni_sekme`, `yatay_bol`, `dikey_bol`, `akilli_bol`, `yazi_buyut`,
 `yazi_buyut_es`, `yazi_kucult`, `yazi_sifirla` (değer örneği: `"Ctrl+Shift+T"`). Tablodaki öteki
-eşlemeler (`Ctrl+1..9`, `Ctrl+Shift+1..9`, `Ctrl+Shift+F2..F12`, `J/K/M/N/I/A/L/Y/G`, `Ctrl+S`,
+eşlemeler (`Ctrl+1..9`, `Ctrl+Shift+1..9`, `Ctrl+Shift+F2..F12`, `J/K/M/N/I/A/L/Y/G/E`, `Ctrl+S`,
 yapıştırma onayı ve arama tuşları) sabittir. Buyruk
 Paleti’nde aramayla tek sonuca kaldığınızda `Enter` o sonucu çalıştırır. Bu yol, numaralı
 kısayolların dışındaki kabuk profillerinde de kullanılabilir.

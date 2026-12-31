@@ -1,7 +1,7 @@
 //! Windows varsayılan uçbirim devri: COM'dan gelen konsolları sekme olarak açar.
 
 use crate::{SekmeYeri, UcbirimUygulamasi};
-use egui::{Context, UserAttentionType, ViewportCommand};
+use egui::{Context, UserAttentionType, ViewportCommand, ViewportId};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use ucbirim_ayar::UygulamaSekmesi;
@@ -72,6 +72,9 @@ impl UcbirimUygulamasi {
             // COM ile başlatılan pencere simge durumunda açılabiliyor: aç ve öne getir.
             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(ViewportCommand::Focus);
+        } else if self.gizlenen.contains(&ViewportId::ROOT) && self.baska_pencerede_sekme_var() {
+            // Ana pencere yalnız ek pencereler sürdüğü için gizli duruyordu.
+            self.pencereyi_one_al(ctx, ViewportId::ROOT);
         } else {
             // Çalışan pencereye sekme eklendi: odağı çalma, görev çubuğunda haber ver.
             ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(

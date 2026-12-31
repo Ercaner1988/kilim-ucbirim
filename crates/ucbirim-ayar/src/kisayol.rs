@@ -31,6 +31,8 @@ pub enum Eylem {
     DigerleriniKapat,
     SekmeyiSolaTasi,
     SekmeyiSagaTasi,
+    /// Etkin sekmeyi ayrı pencereye alır.
+    SekmeyiAyir,
     TumunuSec,
     EkraniTemizle,
     DizinDegistir,
@@ -274,6 +276,7 @@ impl KisayolAyarlari {
         ekle(Eylem::DigerleriniKapat, "Ctrl+Shift+F6");
         ekle(Eylem::SekmeyiSolaTasi, "Ctrl+Shift+F7");
         ekle(Eylem::SekmeyiSagaTasi, "Ctrl+Shift+F8");
+        ekle(Eylem::SekmeyiAyir, "Ctrl+Shift+E");
         ekle(Eylem::TumunuSec, "Ctrl+Shift+A");
         ekle(Eylem::EkraniTemizle, "Ctrl+Shift+L");
         ekle(Eylem::DizinDegistir, "Ctrl+Shift+F9");

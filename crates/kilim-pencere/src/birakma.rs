@@ -4,7 +4,7 @@
 //! OLE bırakmasını engeller. Bu yüzden Windows'ta OLE kapalıdır, `WM_DROPFILES` dinlenir
 //! (bkz. `win32`); öteki sistemlerde egui'nin kendi listesi okunur.
 
-use eframe::egui::{Context, Id, Pos2, pos2};
+use eframe::egui::{Context, Id, Pos2, ViewportId, pos2};
 use std::path::PathBuf;
 
 /// Bırakılan yollar ve bırakma noktası (mantıksal px; bilinmiyorsa `None`).
@@ -14,25 +14,32 @@ pub struct Birakilanlar {
     pub nokta: Option<Pos2>,
 }
 
-fn kimlik() -> Id {
-    Id::unique("kilim-birakilan-dosyalar")
+fn kimlik(pencere: ViewportId) -> Id {
+    Id::unique(("kilim-birakilan-dosyalar", pencere))
 }
 
-/// Pencere işleyicisinden gelen dosyaları sonraki kareye bırakır; `piksel` istemci konumudur.
-pub fn dosyalari_birak(ctx: &Context, yollar: Vec<PathBuf>, piksel: (i32, i32)) {
-    let ppp = ctx.pixels_per_point();
+/// Pencere işleyicisinden gelen dosyaları `pencere`nin sonraki karesine bırakır; `piksel` istemci
+/// konumudur.
+pub fn dosyalari_birak(
+    ctx: &Context,
+    pencere: ViewportId,
+    yollar: Vec<PathBuf>,
+    piksel: (i32, i32),
+) {
+    let ppp = ctx.input_for(pencere, |i| i.pixels_per_point);
     ctx.data_mut(|d| {
-        let kuyruk = d.get_temp_mut_or_default::<Birakilanlar>(kimlik());
+        let kuyruk = d.get_temp_mut_or_default::<Birakilanlar>(kimlik(pencere));
         kuyruk.yollar.extend(yollar);
         kuyruk.nokta = Some(pos2(piksel.0 as f32 / ppp, piksel.1 as f32 / ppp));
     });
     ctx.request_repaint();
 }
 
-/// Bekleyen dosyaları alır ve kuyruğu boşaltır.
+/// Çizilen pencerede bekleyen dosyaları alır ve kuyruğu boşaltır.
 pub fn birakilanlari_al(ctx: &Context) -> Birakilanlar {
+    let kimlik = kimlik(ctx.viewport_id());
     let mut b = ctx
-        .data_mut(|d| d.remove_temp::<Birakilanlar>(kimlik()))
+        .data_mut(|d| d.remove_temp::<Birakilanlar>(kimlik))
         .unwrap_or_default();
     ctx.input(|i| {
         b.yollar
@@ -49,8 +56,10 @@ mod sinama {
     #[test]
     fn birakilanlar_birikir_ve_bir_kez_alinir() {
         let ctx = Context::default();
-        dosyalari_birak(&ctx, vec!["a.png".into()], (1, 2));
-        dosyalari_birak(&ctx, vec!["b.mp4".into()], (30, 40));
+        let (ana, ek) = (ViewportId::ROOT, ViewportId::from_hash_of("ek"));
+        dosyalari_birak(&ctx, ana, vec!["a.png".into()], (1, 2));
+        dosyalari_birak(&ctx, ek, vec!["baska-pencereye.png".into()], (5, 5));
+        dosyalari_birak(&ctx, ana, vec!["b.mp4".into()], (30, 40));
         let b = birakilanlari_al(&ctx);
         assert_eq!(b.yollar, [PathBuf::from("a.png"), PathBuf::from("b.mp4")]);
         assert_eq!(b.nokta, Some(pos2(30.0, 40.0)));

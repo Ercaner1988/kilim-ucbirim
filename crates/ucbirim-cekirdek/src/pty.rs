@@ -99,18 +99,18 @@ impl UcbirimVekili {
     /// Bayrağı yalnız çizim indirir; çizilmeyen (gizli) sekmenin kapanışı ona takılmasın.
     fn kapandi(&self) {
         self.kapatildi.store(true, Ordering::Release);
-        self.ctx.request_repaint();
+        crate::uyandirma::uyandir(&self.ctx);
     }
 
     /// Uzun iş bitti: çizilmeyen (gizli) sekme de arayüzü uyandırsın. Durulma süresini arayüz
     /// bekler; buradan istenen gecikmeli çizimi egui, bekleyen hemen çizim varken atar.
     fn is_bitti(&self) {
-        self.ctx.request_repaint();
+        crate::uyandirma::uyandir(&self.ctx);
     }
 
     fn uyandir(&self) {
         if !self.uyanma_bekliyor.swap(true, Ordering::AcqRel) {
-            self.ctx.request_repaint();
+            crate::uyandirma::uyandir(&self.ctx);
         }
     }
 }

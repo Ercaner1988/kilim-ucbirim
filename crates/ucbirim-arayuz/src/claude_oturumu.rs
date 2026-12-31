@@ -85,7 +85,8 @@ pub(crate) fn oturumlari_isle(kayit: &mut KayitliPencere) {
         .iter()
         .filter_map(|(p, s)| Some((p.as_u32(), s.parent()?.as_u32())))
         .collect();
-    for sekme in &mut kayit.sekmeler {
+    let ekler = kayit.ekler.iter_mut().flat_map(|e| &mut e.sekmeler);
+    for sekme in kayit.sekmeler.iter_mut().chain(ekler) {
         sekme.kok.her_bolmede(&mut |b| {
             if let Some(o) = b.pid.and_then(|p| kabugun_oturumu(p, &ustler, &oturumlar)) {
                 b.claude = Some(o.session_id.clone());

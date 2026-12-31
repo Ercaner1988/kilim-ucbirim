@@ -8,7 +8,7 @@
 //!   yükseklik kaymasını önler.
 
 use crate::dugmeler::{BaslikTusuDurumu, DugmeBolgeleri, PencereTusu};
-use egui::{Context, Pos2, Rect};
+use egui::{Context, Pos2, Rect, ViewportId};
 
 /// Üst çubuktaki etkileşim ve düğme bölgeleri (mantıksal px, pencere sol-üstüne göre).
 #[derive(Clone, Debug, Default)]
@@ -40,6 +40,15 @@ mod imp {
             None
         }
 
+        pub fn basliktan_kur(
+            _ctx: &Context,
+            _pencere: ViewportId,
+            _baslik: &str,
+            _bilgi: BaslikHitBilgisi,
+        ) -> Option<Self> {
+            None
+        }
+
         pub fn guncelle(&self, _bilgi: BaslikHitBilgisi) {}
 
         pub fn dugme_durumu(&self) -> BaslikTusuDurumu {
@@ -67,6 +76,7 @@ mod imp {
         GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
         ScreenToClient,
     };
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::Controls::MARGINS;
     use windows_sys::Win32::UI::HiDpi::{
         AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
@@ -88,6 +98,7 @@ mod imp {
 
     struct Durum {
         ctx: Context,
+        pencere: ViewportId,
         hit: RefCell<BaslikHitBilgisi>,
         tus_durumu: Cell<BaslikTusuDurumu>,
         dpi_rect: Cell<Option<RECT>>,
@@ -110,7 +121,42 @@ mod imp {
             if hwnd.is_null() {
                 return None;
             }
+            Self::bagla(hwnd, cc.egui_ctx.clone(), ViewportId::ROOT, bilgi)
+        }
 
+        /// Ek pencereler için: eframe onların tutamacını vermez, pencere başlığından bulunur.
+        /// Aynı başlıklı pencere başka bir Kilim'in olabilir; yalnız bu iş parçacığınınki alınır.
+        pub fn basliktan_kur(
+            ctx: &Context,
+            pencere: ViewportId,
+            baslik: &str,
+            bilgi: BaslikHitBilgisi,
+        ) -> Option<Self> {
+            let genis: Vec<u16> = baslik.encode_utf16().chain([0]).collect();
+            let mut hwnd: HWND = std::ptr::null_mut();
+            // SAFETY: `genis` sıfırla biter ve çağrılar boyunca yaşar; süreç numarası istenmez.
+            unsafe {
+                loop {
+                    hwnd =
+                        FindWindowExW(std::ptr::null_mut(), hwnd, std::ptr::null(), genis.as_ptr());
+                    if hwnd.is_null() {
+                        return None;
+                    }
+                    if GetWindowThreadProcessId(hwnd, std::ptr::null_mut()) == GetCurrentThreadId()
+                    {
+                        break;
+                    }
+                }
+            }
+            Self::bagla(hwnd, ctx.clone(), pencere, bilgi)
+        }
+
+        fn bagla(
+            hwnd: HWND,
+            ctx: Context,
+            pencere: ViewportId,
+            bilgi: BaslikHitBilgisi,
+        ) -> Option<Self> {
             // SAFETY: `hwnd` bu iş parçacığına ait canlı bir Win32 penceresidir.
             unsafe {
                 let mut stil = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
@@ -140,7 +186,8 @@ mod imp {
             }
 
             let durum = Rc::new(Durum {
-                ctx: cc.egui_ctx.clone(),
+                ctx,
+                pencere,
                 hit: RefCell::new(bilgi),
                 tus_durumu: Cell::new(BaslikTusuDurumu::Bosta),
                 dpi_rect: Cell::new(None),
@@ -184,17 +231,6 @@ mod imp {
         pub fn sistem_menusu_ac(&self, ekran_noktasi: Option<(i32, i32)>) {
             if let Some((x, y)) = ekran_noktasi {
                 sistem_menusunu_goster(self.hwnd, x, y);
-            }
-        }
-    }
-
-    impl Drop for Win32Cerceve {
-        fn drop(&mut self) {
-            // SAFETY: Pencere hâlâ yaşıyorsa alt sınıfı güvenli biçimde ayır.
-            unsafe {
-                if IsWindow(self.hwnd) != 0 {
-                    // Alt sınıf veri işaretçisi `WM_NCDESTROY` veya burada temizlenir.
-                }
             }
         }
     }
@@ -263,7 +299,7 @@ mod imp {
                         yollar.push(PathBuf::from(OsString::from_wide(&tampon[..yazilan])));
                     }
                     DragFinish(hdrop);
-                    dosyalari_birak(&durum.ctx, yollar, (nokta.x, nokta.y));
+                    dosyalari_birak(&durum.ctx, durum.pencere, yollar, (nokta.x, nokta.y));
                     return 0;
                 }
                 WM_NCMOUSEMOVE => {

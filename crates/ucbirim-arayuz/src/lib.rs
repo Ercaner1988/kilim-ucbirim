@@ -1,6 +1,7 @@
 //! `ucbirim-arayuz`: Sekmeli, bölünmüş ve Kilim temalı uçbirim uygulaması.
 
 mod claude_oturumu;
+mod cok_pencere;
 mod devralma;
 mod geri_ac;
 mod is_bildirimi;
@@ -12,9 +13,12 @@ pub mod pencereler;
 pub mod sekme_cubugu;
 mod yazma;
 
-use egui::{Context, Event, Frame, Key, RichText, TextEdit, Ui, ViewportCommand, Window, vec2};
+use cok_pencere::{BirakmaHedefi, EkPencereDurumu};
+use egui::{
+    Context, Event, Frame, Key, RichText, TextEdit, Ui, ViewportCommand, ViewportId, Window, vec2,
+};
 use kilim_pencere::{
-    KapatmaKarari, KilimUygulama, PencereDenetimi, TasarimPaleti, Tepsi, TepsiOlayi,
+    EkPencere, KapatmaKarari, KilimUygulama, PencereDenetimi, TasarimPaleti, Tepsi, TepsiOlayi,
     bagdastirici_ozeti, birakilanlari_al,
 };
 use kilim_tema::{Rol, RolVer, TemaTercihi, Varyant};
@@ -25,7 +29,7 @@ use pencereler::{
     dizin_yer_imleri_ciz, hakkinda_penceresi_ciz, kapatma_boncugu, yapistirma_onayi_ciz,
     yeniden_adlandir_penceresi_ciz,
 };
-use sekme_cubugu::{Sekme, SekmeEylemi, sekme_cubugunu_ciz};
+use sekme_cubugu::{Sekme, SekmeEylemi, dizelge_istegi, sekme_cubugunu_ciz};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use ucbirim_ayar::{ArayuzDili, Ayarlar, DizinYerImleri, Eylem, TusBirlesimi};
@@ -150,6 +154,8 @@ pub struct UcbirimUygulamasi {
     sonraki_id: u64,
     imlec: ImlecDurumu,
     suruklenen_sekme: Option<usize>,
+    /// Şeritteki sekmelerin yatay ortaları; başka pencereden bırakılan sekmenin sırası için.
+    sekme_ortalari: Vec<f32>,
     gpu_ozet: String,
     yer_imleri: DizinYerImleri,
     yer_imleri_acik: bool,
@@ -188,6 +194,21 @@ pub struct UcbirimUygulamasi {
     /// Tepsiden "Çık" seçildi: kapatma tepsiye gizlemeye dönüşmesin.
     cikis_istendi: bool,
     hafiza: geri_ac::SekmeHafizasi,
+
+    /// Ana pencere dışındaki pencereler; bkz. [`cok_pencere`].
+    ek_pencereler: Vec<EkPencereDurumu>,
+    /// Durumu şu an alanlarda olan ek pencere; `None`: ana pencere.
+    cizilen: Option<usize>,
+    son_pencere_no: u32,
+    /// Klavye odağındaki Kilim penceresi.
+    odakli: Option<ViewportId>,
+    /// Pencereler, en son odaklanandan başlayarak.
+    odak_sirasi: Vec<ViewportId>,
+    /// Tepsiye alınan ya da boş kaldığı için gizlenen pencereler.
+    gizlenen: std::collections::HashSet<ViewportId>,
+    /// Sürüklenen sekmenin çıktığı pencere ve bırakılırsa gideceği yer.
+    birakma: Option<(ViewportId, BirakmaHedefi)>,
+    tasinan: Option<cok_pencere::TasinanSekme>,
 }
 
 impl UcbirimUygulamasi {
@@ -222,6 +243,7 @@ impl UcbirimUygulamasi {
             sonraki_id: 1,
             imlec: ImlecDurumu::default(),
             suruklenen_sekme: None,
+            sekme_ortalari: Vec::new(),
             gpu_ozet,
             yer_imleri: DizinYerImleri::default(),
             yer_imleri_acik: false,
@@ -251,6 +273,14 @@ impl UcbirimUygulamasi {
             tepsi_denendi: false,
             cikis_istendi: false,
             hafiza: Default::default(),
+            ek_pencereler: Vec::new(),
+            cizilen: None,
+            son_pencere_no: 1,
+            odakli: None,
+            odak_sirasi: Vec::new(),
+            gizlenen: Default::default(),
+            birakma: None,
+            tasinan: None,
         }
     }
 
@@ -440,7 +470,8 @@ impl UcbirimUygulamasi {
         for i in kapanacak.into_iter().rev() {
             self.sekme_kapat(i);
         }
-        self.hafiza.cikisla_bosaldi |= kapandi && self.sekmeler.is_empty();
+        self.hafiza.cikisla_bosaldi |=
+            kapandi && self.sekmeler.is_empty() && !self.baska_pencerede_sekme_var();
         self.gizli_sekmeler
             .retain(|s| !s.kok.as_ref().is_some_and(BolmeDugumu::cikti_mi_hepsi));
         if !self.devralma_bekleniyor() {
@@ -523,14 +554,7 @@ impl UcbirimUygulamasi {
                 }
             }
             Eylem::GizliSekmeleriGoster => self.gizlileri_goster(),
-            Eylem::Yapistir => {
-                if let Some(yollar) = self.panodaki_dosyalar() {
-                    self.pty_yapistir(&yollar);
-                } else {
-                    // `ViewportCommand::RequestPaste` `egui` içinden `Event::Paste` üretir.
-                    ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
-                }
-            }
+            Eylem::Yapistir => self.yapistir(ctx),
             Eylem::BuyrukPaleti => {
                 self.palet_acik = !self.palet_acik;
                 self.palet_sorgu.clear();
@@ -541,7 +565,8 @@ impl UcbirimUygulamasi {
             }
             Eylem::Hakkinda => self.hakkinda_acik = true,
             Eylem::KabukDizelgesi => {
-                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("kabuk-dizelgesi-ac"), true));
+                let istek = dizelge_istegi(ctx);
+                ctx.data_mut(|d| d.insert_temp(istek, true));
                 ctx.request_repaint();
             }
             Eylem::SonrakiBolme | Eylem::OncekiBolme => {
@@ -584,6 +609,7 @@ impl UcbirimUygulamasi {
                     self.sekme_eylemini_uygula(ctx, SekmeEylemi::Tasi(self.etkin_sekme, hedef));
                 }
             }
+            Eylem::SekmeyiAyir => self.sekmeyi_pencereye_al(ctx, self.etkin_sekme, None),
             Eylem::TumunuSec => self.tuval_eylemini_uygula(ctx, TuvalEylemi::TumunuSec),
             Eylem::EkraniTemizle => self.tuval_eylemini_uygula(ctx, TuvalEylemi::EkraniTemizle),
             Eylem::DizinDegistir => {
@@ -989,6 +1015,7 @@ impl UcbirimUygulamasi {
             SekmeEylemi::Gizle(idx) => self.sekmeyi_gizle(idx),
             SekmeEylemi::GizliyiGoster(idx) => self.gizliyi_goster(idx),
             SekmeEylemi::GizlileriGoster => self.gizlileri_goster(),
+            SekmeEylemi::PencereyeAl(idx, hedef) => self.sekmeyi_pencereye_al(ctx, idx, hedef),
             SekmeEylemi::AyarlarAc => self.eylemi_calistir(ctx, Eylem::Ayarlar),
             SekmeEylemi::BuyrukPaletiAc => self.eylemi_calistir(ctx, Eylem::BuyrukPaleti),
             SekmeEylemi::HakkindaAc => self.eylemi_calistir(ctx, Eylem::Hakkinda),
@@ -1153,7 +1180,7 @@ impl UcbirimUygulamasi {
             .is_none_or(|t| simdi.duration_since(t).as_millis() >= 250);
         if tazele {
             kopru.kayit().yenile(taniticilari_topla(
-                self.sekmeler.iter().chain(&self.gizli_sekmeler),
+                self.pencereli_sekmeler().map(|(_, s)| s),
             ));
             self.kopru_son_tazeleme = Some(simdi);
         }
@@ -1180,9 +1207,21 @@ impl KilimUygulama for UcbirimUygulamasi {
         self.arka_plan_isleri(ctx);
     }
 
+    fn ek_pencereler(&self) -> Vec<EkPencere> {
+        self.ek_pencereler.iter().map(|p| p.tanim.clone()).collect()
+    }
+
+    fn pencereye_gec(&mut self, kimlik: Option<ViewportId>) -> bool {
+        self.pencereye_gec_ic(kimlik)
+    }
+
     fn ust_cubuk(&mut self, ui: &mut Ui, denetim: &mut PencereDenetimi) {
         kilim_pencere::baslik_dili_ingilizce(ui.ctx(), self.ayar.arayuz_dili == ArayuzDili::En);
         let palet = TasarimPaleti::baglamdan(ui.ctx());
+        let ctx = ui.ctx().clone();
+        let serit_alti = ui.max_rect().bottom();
+        let suruklenen = self.suruklenen_sekme;
+        let pencereler = self.tasima_hedefleri();
         if let Some(eylem) = sekme_cubugunu_ciz(
             ui,
             &self.sekmeler,
@@ -1195,10 +1234,12 @@ impl KilimUygulama for UcbirimUygulamasi {
             &mut self.suruklenen_sekme,
             &self.ayar.kisayollar,
             self.ayar.morpheus_basliklar,
+            &mut self.sekme_ortalari,
+            &pencereler,
         ) {
-            let ctx = ui.ctx().clone();
             self.sekme_eylemini_uygula(&ctx, eylem);
         }
+        self.suruklemeyi_isle(&ctx, suruklenen, serit_alti);
     }
 
     fn govde(&mut self, ui: &mut Ui, _denetim: &mut PencereDenetimi) {
@@ -1349,21 +1390,32 @@ impl KilimUygulama for UcbirimUygulamasi {
 
         self.arama_cubugu_ciz(&ctx, &palet);
         self.bildirimi_ciz(&ctx, &palet);
+        self.birakma_isaretini_ciz(&ctx, &palet);
     }
 
-    fn kapatma_istegi(&mut self, _ctx: &Context) -> KapatmaKarari {
-        if self.tepsi_var() && !self.cikis_istendi {
-            if self.ayar.kapatinca_tepsiye && !self.sekmeler.is_empty() {
-                return KapatmaKarari::TepsiyeGizle;
+    fn kapatma_istegi(&mut self, ctx: &Context) -> KapatmaKarari {
+        let tepsi = self.tepsi_var() && !self.cikis_istendi;
+        if tepsi && self.ayar.kapatinca_tepsiye && !self.sekmeler.is_empty() {
+            self.gizlenen.insert(ctx.viewport_id());
+            return KapatmaKarari::TepsiyeGizle;
+        }
+        let ek = self.ek_pencere_ciziliyor();
+        if ek || self.baska_pencerede_sekme_var() {
+            // Öteki pencereler sürüyor: yalnız bu pencerenin sekmeleri kapanır.
+            self.pencerenin_sekmelerini_kapat();
+            ctx.request_repaint_of(ViewportId::ROOT);
+            if ek {
+                return KapatmaKarari::Kapat;
             }
-            if !self.gizli_sekmeler.is_empty() {
-                // Uygulamaların gizli konsolları pencereyle birlikte ölmesin; onlar bitince çıkılır.
-                self.gorunen_sekmeleri_beklet();
-                for i in (0..self.sekmeler.len()).rev() {
-                    self.sekme_kapat(i);
-                }
-                return KapatmaKarari::TepsiyeGizle;
-            }
+            self.gizlenen.insert(ViewportId::ROOT);
+            return KapatmaKarari::TepsiyeGizle;
+        }
+        if tepsi && !self.gizli_sekmeler.is_empty() {
+            // Uygulamaların gizli konsolları pencereyle birlikte ölmesin; onlar bitince çıkılır.
+            self.gorunen_sekmeleri_beklet();
+            self.pencerenin_sekmelerini_kapat();
+            self.gizlenen.insert(ViewportId::ROOT);
+            return KapatmaKarari::TepsiyeGizle;
         }
         self.sekmeleri_son_kaydet();
         self.tum_sekmeleri_kapat();

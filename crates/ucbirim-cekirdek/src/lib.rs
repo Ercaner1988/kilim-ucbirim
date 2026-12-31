@@ -8,6 +8,7 @@ pub mod osc;
 pub mod pano;
 pub mod powershell;
 pub mod pty;
+mod uyandirma;
 
 pub use alacritty_terminal;
 pub use is_takibi::BitenIs;
@@ -18,3 +19,4 @@ pub use powershell::{powershell_ekleme_metni, powershell_isteminde_mi};
 pub use pty::{
     BolmeOturumu, OturumYazici, UcbirimHatasi, gorunum_noktasi, nokta_sinirla, pencere_boyutu,
 };
+pub use uyandirma::uyandirma_hedefi_yaz;

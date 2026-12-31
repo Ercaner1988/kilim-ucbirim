@@ -37,32 +37,47 @@ impl UcbirimUygulamasi {
         self.tepsi.is_some()
     }
 
-    pub(crate) fn pencereyi_gizle(&self, ctx: &Context) {
+    pub(crate) fn pencereyi_gizle(&mut self, ctx: &Context) {
+        self.gizlenen.insert(ctx.viewport_id());
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
     }
 
-    /// Pencereyi tepsiden ya da simge durumundan öne getirir; gösterecek sekme yoksa açar.
+    /// Pencereleri tepsiden ya da simge durumundan öne getirir; gösterecek sekme yoksa açar.
     pub(crate) fn pencereyi_goster(&mut self, ctx: &Context) {
-        if self.sekmeler.is_empty() {
+        if self.sekmeler.is_empty() && !self.baska_pencerede_sekme_var() {
             self.acilis_sekmeleri(ctx, None);
         }
-        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd(ViewportCommand::Focus);
+        for k in self.tasima_hedefleri().into_iter().map(|(k, _)| k) {
+            self.pencereyi_one_al(ctx, k);
+        }
+        if !self.sekmeler.is_empty() {
+            self.pencereyi_one_al(ctx, ViewportId::ROOT);
+        }
     }
 
-    /// Görünür sekme kalmadığında: gizli konsol çalışıyorsa tepside bekle (tepsi yoksa konsolu
+    /// Çizilen pencerede sekme kalmadığında. Ek pencere yok olur; ana pencere, ek pencere varsa
+    /// gizlenip onu bekler. Son pencereyse: gizli konsol çalışıyorsa tepside bekle (tepsi yoksa konsolu
     /// göster), hiçbiri yoksa kapan.
     pub(crate) fn sekme_kalmadiysa(&mut self, ctx: &Context) {
         if !self.sekmeler.is_empty() {
             return;
         }
-        if self.gizli_sekmeler.is_empty() {
+        if self.ek_pencere_ciziliyor() {
+            ctx.request_repaint_of(ViewportId::ROOT);
+            return;
+        }
+        // İlk karelerde eframe pencereyi kendisi gösterir; gizleme yinelenmeli.
+        let gorunuyor = !self.gizlenen.contains(&ViewportId::ROOT) || ctx.cumulative_frame_nr() < 5;
+        if self.baska_pencerede_sekme_var() {
+            if gorunuyor {
+                self.pencereyi_gizle(ctx);
+            }
+        } else if self.gizli_sekmeler.is_empty() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
             ctx.request_repaint();
         } else if !self.tepsi_var() {
             self.gizlileri_goster();
-        } else if ctx.input(|i| i.viewport().visible().unwrap_or(true)) {
+        } else if gorunuyor {
             self.pencereyi_gizle(ctx);
         }
     }
@@ -132,7 +147,14 @@ impl UcbirimUygulamasi {
     }
 
     pub(crate) fn tum_sekmeleri_kapat(&mut self) {
+        self.pencereye_gec_ic(None);
         self.gizlileri_goster();
+        self.pencerenin_sekmelerini_kapat();
+        self.ek_pencerelerde(Self::pencerenin_sekmelerini_kapat);
+        self.bos_pencereleri_kaldir();
+    }
+
+    pub(crate) fn pencerenin_sekmelerini_kapat(&mut self) {
         for i in (0..self.sekmeler.len()).rev() {
             self.sekme_kapat(i);
         }
@@ -216,13 +238,33 @@ impl UcbirimUygulamasi {
         self.yollari_birlestir(&pano.get().file_list().ok()?)
     }
 
-    /// Yazma kutusuna yapıştırma: dosya yolları hemen, metin ve görsel sonraki karede gelir.
-    pub(crate) fn kutuya_yapistir(&self, ctx: &Context) -> Option<Event> {
-        let yollar = self.panodaki_dosyalar();
-        if yollar.is_none() {
-            ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+    /// Yazma kutusuna yapıştırma: dosya yolları hemen gelir; ana pencerede metin ve görsel sonraki
+    /// karede gelir.
+    pub(crate) fn kutuya_yapistir(&mut self, ctx: &Context) -> Option<Event> {
+        if let Some(yollar) = self.panodaki_dosyalar() {
+            return Some(Event::Paste(yollar));
         }
-        yollar.map(Event::Paste)
+        match panoyu_iste(ctx)? {
+            Event::PasteImage(g) => self.gorseli_yola_cevir(&g).map(Event::Paste),
+            olay => Some(olay),
+        }
+    }
+
+    /// Etkin bölmeye yapıştırma.
+    pub(crate) fn yapistir(&mut self, ctx: &Context) {
+        if let Some(yollar) = self.panodaki_dosyalar() {
+            self.pty_yapistir(&yollar);
+            return;
+        }
+        match panoyu_iste(ctx) {
+            Some(Event::Paste(metin)) => self.yapistir_istegi(metin),
+            Some(Event::PasteImage(g)) => {
+                if let Some(yol) = self.gorseli_yola_cevir(&g) {
+                    self.pty_yapistir(&yol);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Pencereye bırakılan dosyalar: odak yazma satırındaysa ya da üstüne bırakıldıysa kutuya,
@@ -292,10 +334,8 @@ impl UcbirimUygulamasi {
         self.bekleyen_enter = None;
         // Metin hangi bölmeye gittiyse Enter da oraya: arada sekme değişmiş olabilir.
         if let Some(b) = self
-            .sekmeler
-            .iter()
-            .chain(&self.gizli_sekmeler)
-            .find_map(|s| s.kok.as_ref()?.bul(id))
+            .pencereli_sekmeler()
+            .find_map(|(_, s)| s.kok.as_ref()?.bul(id))
         {
             b.komut_izle();
             b.yazi_gonder(&b"\r"[..]);
@@ -306,7 +346,11 @@ impl UcbirimUygulamasi {
         match eylem {
             YazmaEylemi::Gonder => self.yazma_gonder(ctx, true),
             YazmaEylemi::Ekle => self.yazma_gonder(ctx, false),
-            YazmaEylemi::PanoIste => ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+            YazmaEylemi::PanoIste => {
+                let olay = self.kutuya_yapistir(ctx);
+                self.yazma.ertelenen.extend(olay);
+                ctx.request_repaint();
+            }
         }
     }
 
@@ -326,17 +370,48 @@ impl UcbirimUygulamasi {
         }
     }
 
-    /// Pencere görünmese de süren işler: uygulama konsolları, biten oturumlar, köprü.
+    /// Pencere görünmese de süren işler: uygulama konsolları, biten oturumlar, köprü. Ana pencere
+    /// çizilirken bütün pencereler için birden yapılır.
     pub(crate) fn arka_plan_isleri(&mut self, ctx: &Context) {
+        if self.ek_pencere_ciziliyor() {
+            return;
+        }
+        self.odagi_izle(ctx);
         self.devralmalari_ac(ctx);
         self.istenen_sekmeleri_ac(ctx);
-        self.cikan_sekmeleri_temizle(ctx);
+        self.ek_pencerelerde(|app| app.pencere_isleri(ctx));
+        self.bos_pencereleri_kaldir();
+        self.pencere_isleri(ctx);
         self.biten_isleri_bildir(ctx);
         self.kopru_durumunu_esitle();
+        self.sekmeleri_ara_kaydet();
+        self.uyandirmayi_yonelt(ctx);
+    }
+
+    fn pencere_isleri(&mut self, ctx: &Context) {
+        self.cikan_sekmeleri_temizle(ctx);
         self.bekleyen_enteri_gonder(ctx);
         self.uyuyan_claudelari_surdur(ctx);
-        self.sekmeleri_ara_kaydet();
     }
+}
+
+/// Panodaki metni ya da görseli ister. Ana pencerede yanıt sonraki karede `Event::Paste` ya da
+/// `Event::PasteImage` olarak gelir. eframe bu isteği ek pencerelerde yerine getirmez; orada pano
+/// hemen okunur.
+fn panoyu_iste(ctx: &Context) -> Option<Event> {
+    if ctx.viewport_id() == ViewportId::ROOT {
+        ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+        return None;
+    }
+    let mut pano = arboard::Clipboard::new().ok()?;
+    if let Ok(metin) = pano.get_text()
+        && !metin.is_empty()
+    {
+        return Some(Event::Paste(metin.replace("\r\n", "\n")));
+    }
+    let g = pano.get_image().ok()?;
+    let gorsel = egui::ColorImage::from_rgba_unmultiplied([g.width, g.height], &g.bytes);
+    Some(Event::PasteImage(std::sync::Arc::new(gorsel)))
 }
 
 #[cfg(test)]
@@ -491,6 +566,7 @@ mod sinama {
         app.yazma.taslak = "bak".into();
         dosyalari_birak(
             &ctx,
+            ViewportId::ROOT,
             vec![r"C:\a b\film.mp4".into(), r"C:\r.png".into()],
             (0, 0),
         );
@@ -498,7 +574,12 @@ mod sinama {
         assert_eq!(app.yazma.taslak, r#"bak "C:\a b\film.mp4" C:\r.png "#);
 
         app.yazma.odakta = false;
-        dosyalari_birak(&ctx, vec![r"C:\ucbirime.png".into()], (0, 0));
+        dosyalari_birak(
+            &ctx,
+            ViewportId::ROOT,
+            vec![r"C:\ucbirime.png".into()],
+            (0, 0),
+        );
         app.birakilan_dosyalari_isle(&ctx);
         let metin = bekle(&mut app, &ctx, |m| m.contains("ucbirime.png"));
         assert!(metin.contains("ucbirime.png"), "{metin}");
