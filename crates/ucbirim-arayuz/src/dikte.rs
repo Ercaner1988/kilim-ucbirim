@@ -56,6 +56,11 @@ pub(crate) enum DikteHatasi {
     Mikrofon(String),
     SesYok,
     Motor(String),
+    /// Son bölüm çevrilemedi; öncekilerin metni yitmesin diye taşınır.
+    Yarim {
+        metin: String,
+        neden: String,
+    },
 }
 
 impl DikteHatasi {
@@ -85,6 +90,13 @@ impl DikteHatasi {
             Self::Motor(e) => format!(
                 "{}: {e}",
                 dil.metin("Söz yazıya çevrilemedi", "Cannot transcribe the speech")
+            ),
+            Self::Yarim { neden, .. } => format!(
+                "{}: {neden}",
+                dil.metin(
+                    "Sözün son bölümü yazıya çevrilemedi, öncesi eklendi",
+                    "Could not transcribe the last part; the rest was added"
+                )
             ),
         }
     }
@@ -299,9 +311,18 @@ fn parca_parca(
             kalan[..boy].to_vec()
         };
         if ses_var_mi(&parca) {
-            match cevir(&parca) {
+            let mut yanit = cevir(&parca);
+            if son && yanit.is_err() {
+                // Sonraki tur yok; geçici hata burada bir kez daha denenir.
+                yanit = cevir(&parca);
+            }
+            match yanit {
                 Ok(m) if m.is_empty() => {}
                 Ok(m) => metinler.push(m),
+                Err(DikteHatasi::Motor(neden)) if son && !metinler.is_empty() => {
+                    let metin = metinler.join(" ");
+                    return Some(Err(DikteHatasi::Yarim { metin, neden }));
+                }
                 Err(e) if son => return Some(Err(e)),
                 // Söz yitmesin: parça kayıtta durur, sonra yeniden denenir.
                 Err(_) => continue,
@@ -785,6 +806,37 @@ mod sinama {
         let (bitir, bitti) = channel::<()>();
         drop(bitir);
         assert!(parca_parca(&kayit, &bitti, |_| unreachable!()).is_none());
+    }
+
+    #[test]
+    fn son_parca_cevrilemezse_oncekiler_yitmez() {
+        // `hatali`: kaçıncı çağrıların hata vereceği. İlk parça konuşurken, ikincisi bitince çevrilir.
+        let dene = |hatali: &[usize]| {
+            let kayit = Mutex::new(Kayit {
+                ornekler: ses(&[(21.0, 3000), (1.0, 20), (4.0, 3000)]),
+                hata: None,
+            });
+            let (bitir, bitti) = channel();
+            let sira = std::cell::Cell::new(0);
+            parca_parca(&kayit, &bitti, |_| {
+                sira.set(sira.get() + 1);
+                if sira.get() == 1 {
+                    bitir.send(()).unwrap();
+                }
+                if hatali.contains(&sira.get()) {
+                    return Err(DikteHatasi::Motor("koptu".into()));
+                }
+                Ok(format!("p{}", sira.get()))
+            })
+            .unwrap()
+        };
+        assert_eq!(dene(&[2]).unwrap(), "p1 p3", "bir kez daha denenir");
+        assert!(matches!(
+            dene(&[2, 3]),
+            Err(DikteHatasi::Yarim { metin, neden }) if metin == "p1" && neden == "koptu"
+        ));
+        // Hiç metin yoksa yarım sayılmaz.
+        assert!(matches!(dene(&[1, 2, 3]), Err(DikteHatasi::Motor(_))));
     }
 
     #[test]

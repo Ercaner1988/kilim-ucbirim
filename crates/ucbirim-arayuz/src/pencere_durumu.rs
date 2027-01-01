@@ -372,7 +372,12 @@ impl UcbirimUygulamasi {
         match self.yazma.dikte.sonuc(Secim::from(&self.ayar)) {
             Some(Ok(metin)) if !metin.is_empty() => self.yazma.sona_ekle(&metin),
             Some(Ok(_)) => self.bildir(DikteHatasi::SesYok.metin(dil)),
-            Some(Err(e)) => self.bildir(e.metin(dil)),
+            Some(Err(e)) => {
+                if let DikteHatasi::Yarim { metin, .. } = &e {
+                    self.yazma.sona_ekle(metin);
+                }
+                self.bildir(e.metin(dil));
+            }
             None => {}
         }
         if self.yazma.dikte.gorunum() != Gorunum::Bos {
