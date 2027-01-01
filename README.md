@@ -136,6 +136,7 @@ Ayarlar penceresindeki seçeneklerin çoğu `ucbirim.toml` içinde düz alan ola
 | `sekme_kenarlik_rengi` | Firuze | Firuze ya da Akik |
 | `kopru_etkin` | `false` | komut köprüsü |
 | `yazma_satiri` | `false` | alttaki çok satırlı yazma satırı |
+| `dikte_kipi` | `parcali` | sesle yazma: `parcali` uzun konuşmayı duraklamalarda çevirir, `toplu` bitince bir kerede |
 | `secince_kopyala` | `true` | seçilen metni kendiliğinden panoya alma |
 | `uygulama_sekmesi` | `one_gecir` | başka programın açtığı konsol: `one_gecir`, `arka_planda`, `gizli` |
 | `tek_pencere` | `true` | sonraki açılışlar açık pencerede sekme olsun (yeniden başlatınca geçerli) |
@@ -155,6 +156,8 @@ Motor ve model Kilim’le gelmez. `%LOCALAPPDATA%\kilim-ucbirim\dikte` klasörü
 - `vad.bin` (isteğe bağlı, önerilir): [konuşma algılama modeli](https://huggingface.co/ggml-org/whisper-vad) `ggml-silero-v5.1.2.bin`. Sessiz yerler ayıklanır; motor sessizlikte söz uydurmaz.
 
 Model ilk konuşmada yüklenir, 6 dakika kullanılmazsa bellekten çıkar. Bir kayıt en çok 5 dakika sürer.
+
+20 saniyeyi aşan konuşma, siz konuşurken duraklamalardan bölünüp çevrilir; bitirince beklenecek az söz kalır. Bütün sözün bir kerede, bağlamı bölünmeden çevrilmesi için Ayarlar’dan **Bitince toplu çevir** seçilir.
 
 ### Komut köprüsü (`kilim-kopru`)
 

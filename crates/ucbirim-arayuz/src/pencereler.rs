@@ -11,8 +11,8 @@ use kilim_tema::{
     PencereDugmesi, Rol, RolVer, TemaTercihi, dugme, karsitlik_ayarla, pencere_dugmesi,
 };
 use ucbirim_ayar::{
-    ArayuzDili, Ayarlar, Eylem, GpuArkaUcSecimi, KisayolAyarlari, SekmeKenarlikRengi,
-    UygulamaSekmesi,
+    ArayuzDili, Ayarlar, DikteKipi, DikteModeli, Eylem, GpuArkaUcSecimi, KisayolAyarlari,
+    SekmeKenarlikRengi, UygulamaSekmesi,
 };
 use ucbirim_cekirdek::{KabukProfili, YapistirmaAnalizi};
 use ucbirim_tuval::UcbirimRenkleri;
@@ -828,6 +828,41 @@ pub fn ayarlar_penceresi_ciz(
                         ),
                     )
                     .changed();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(dil.metin("Sesle yazma:", "Dictation:"));
+                        let ad = |k| match k {
+                            DikteKipi::Parcali => dil.metin(
+                                "Uzun konuşmayı duraklamalarda çevir",
+                                "Transcribe long speech at pauses",
+                            ),
+                            DikteKipi::Toplu => {
+                                dil.metin("Bitince toplu çevir", "Transcribe all at the end")
+                            }
+                        };
+                        egui::ComboBox::from_id_salt("dikte-kipi")
+                            .width(260.0)
+                            .selected_text(ad(ayar.dikte_kipi))
+                            .show_ui(ui, |ui| {
+                                for k in [DikteKipi::Parcali, DikteKipi::Toplu] {
+                                    degisti |= ui
+                                        .selectable_value(&mut ayar.dikte_kipi, k, ad(k))
+                                        .changed();
+                                }
+                            });
+                        let ad = |m| match m {
+                            DikteModeli::Dogru => dil.metin("Doğru", "Accurate"),
+                            DikteModeli::Hizli => dil.metin("Hızlı", "Fast"),
+                        };
+                        egui::ComboBox::from_id_salt("dikte-modeli")
+                            .selected_text(ad(ayar.dikte_modeli))
+                            .show_ui(ui, |ui| {
+                                for m in [DikteModeli::Dogru, DikteModeli::Hizli] {
+                                    degisti |= ui
+                                        .selectable_value(&mut ayar.dikte_modeli, m, ad(m))
+                                        .changed();
+                                }
+                            });
+                    });
                     ui.horizontal(|ui| {
                         ui.label(dil.metin("Uygulamaların açtığı konsol:", "Consoles opened by apps:"));
                         let ad = |s| match s {
