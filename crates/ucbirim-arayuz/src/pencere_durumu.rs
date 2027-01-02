@@ -378,6 +378,9 @@ impl UcbirimUygulamasi {
     pub(crate) fn dikte_sonucunu_al(&mut self, ctx: &Context) {
         let dil = self.ayar.arayuz_dili;
         match self.yazma.dikte.sonuc(Secim::from(&self.ayar)) {
+            Some(Ok(metin)) if matches!(self.yazma.dikte.gorunum(), Gorunum::Dinliyor(_)) => {
+                self.yazma.akani_ekle(ctx, &metin);
+            }
             Some(Ok(metin)) if !metin.is_empty() => self.yazma.sona_ekle(&metin),
             Some(Ok(_)) => self.bildir(DikteHatasi::SesYok.metin(dil)),
             Some(Err(e)) => {

@@ -12,8 +12,8 @@ use kilim_tema::{
     PencereDugmesi, Rol, RolVer, TemaTercihi, dugme, karsitlik_ayarla, pencere_dugmesi,
 };
 use ucbirim_ayar::{
-    ArayuzDili, Ayarlar, Eylem, GpuArkaUcSecimi, KisayolAyarlari, SekmeKenarlikRengi,
-    UygulamaSekmesi,
+    ArayuzDili, Ayarlar, DikteKipi, DikteModeli, Eylem, GpuArkaUcSecimi, KisayolAyarlari,
+    SekmeKenarlikRengi, UygulamaSekmesi,
 };
 use ucbirim_cekirdek::{KabukProfili, YapistirmaAnalizi};
 use ucbirim_tuval::UcbirimRenkleri;
@@ -841,8 +841,16 @@ pub fn ayarlar_penceresi_ciz(
                                         .changed();
                                 }
                             });
+                        // Konuşurken yazmak yalnız hızlı modelle yetişir; seçim öteki kipler içindir.
+                        let canli = ayar.dikte_kipi == DikteKipi::Konusurken;
+                        let etkin = if canli {
+                            DikteModeli::Hizli
+                        } else {
+                            ayar.dikte_modeli
+                        };
+                        ui.add_enabled_ui(!canli, |ui| {
                         egui::ComboBox::from_id_salt("dikte-modeli")
-                            .selected_text(model_adi(ayar.dikte_modeli, dil))
+                            .selected_text(model_adi(etkin, dil))
                             .show_ui(ui, |ui| {
                                 for m in MODELLER {
                                     degisti |= ui
@@ -850,6 +858,7 @@ pub fn ayarlar_penceresi_ciz(
                                         .changed();
                                 }
                             });
+                        });
                     });
                     ui.horizontal(|ui| {
                         ui.label(dil.metin("Uygulamaların açtığı konsol:", "Consoles opened by apps:"));

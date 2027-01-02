@@ -244,6 +244,8 @@ impl Dikte {
                 parcali,
             } => {
                 drop(mikrofon);
+                // Çeviriye geçmeden biten kaydın ön yazısı ekranda kalmasın.
+                let canli = self.canli.take();
                 let sure = bas.elapsed();
                 if let Some(e) = kayit.lock().hata.take() {
                     return Err(DikteHatasi::Mikrofon(e));
@@ -258,6 +260,7 @@ impl Dikte {
                 if let Some(p) = parcali
                     && p.bitir.send(()).is_ok()
                 {
+                    self.canli = canli;
                     self.durum = Durum::Yaziyor(p.sonuc);
                     return Ok(());
                 }
@@ -872,6 +875,28 @@ mod sinama {
     }
 
     #[test]
+    fn mikrofon_kopunca_on_yazi_ekranda_kalmaz() {
+        let secim = Secim::from(&Ayarlar::default());
+        let mut d = Dikte::on_yazili("yarım");
+        d.durum = Durum::Dinliyor {
+            mikrofon: Mikrofon {
+                dur: Arc::default(),
+            },
+            kayit: Arc::new(Mutex::new(Kayit {
+                hata: Some("koptu".into()),
+                ..Default::default()
+            })),
+            bas: Instant::now(),
+            parcali: None,
+        };
+        assert!(matches!(
+            d.sonuc(secim),
+            Some(Err(DikteHatasi::Mikrofon(_)))
+        ));
+        assert_eq!(d.on_yazi(), None);
+    }
+
+    #[test]
     fn takilan_on_yazi_gosterilmez() {
         let sn = |s: f32| (s * HIZ as f32) as usize;
         let takilan = format!("Japonlar en büyüğü 7000{}", ".000".repeat(60));
@@ -1061,6 +1086,7 @@ mod sinama {
         assert_eq!(d.on_yazi().as_deref(), Some("iki"));
         assert_eq!(d.sonuc(secim).unwrap().unwrap(), "ilk bölüm.");
         assert!(d.sonuc(secim).is_none());
+        assert_eq!(d.on_yazi().as_deref(), Some("iki"));
         gonder.send(Ok(String::new())).unwrap();
         assert!(d.sonuc(secim).is_none());
         assert_eq!(d.gorunum(), Gorunum::Bos);

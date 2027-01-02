@@ -77,13 +77,28 @@ impl YazmaSatiri {
 
     /// Bırakılan dosyaların yollarını taslağın sonuna ekler ve kutuya odaklanır.
     pub(crate) fn sona_ekle(&mut self, yollar: &str) {
+        self.sona_yaz(yollar);
+        self.imlec_sona = true;
+        self.odaklan();
+    }
+
+    /// Söz sürerken gelen bölüm: kullanıcı o sırada başka yerde yazıyor olabilir, odak ve metnin
+    /// ortasındaki imleç yerinde kalır.
+    pub(crate) fn akani_ekle(&mut self, ctx: &egui::Context, metin: &str) {
+        let son = self.taslak.chars().count();
+        let imlec = TextEdit::load_state(ctx, Self::kimlik(ctx))
+            .and_then(|d| d.cursor.char_range())
+            .map(|a| a.primary.index);
+        self.imlec_sona |= imlec.is_none_or(|i| usize::from(i) >= son);
+        self.sona_yaz(metin);
+    }
+
+    fn sona_yaz(&mut self, yollar: &str) {
         if self.taslak.ends_with(|c: char| !c.is_whitespace()) {
             self.taslak.push(' ');
         }
         self.taslak.push_str(yollar);
         self.taslak.push(' ');
-        self.imlec_sona = true;
-        self.odaklan();
     }
 
     pub(crate) fn odaklan(&mut self) {
@@ -140,9 +155,9 @@ impl YazmaSatiri {
 
     /// Kısa basış sesle yazmayı başlatır ya da bitirir, basılı tutmak seçenekleri açar.
     fn konus_dugmesi(&mut self, yanit: &Response, ayar: &Ayarlar) -> Option<YazmaEylemi> {
-        let simdi = yanit.ctx.input(|i| i.time);
+        let (simdi, sol) = yanit.ctx.input(|i| (i.time, i.pointer.primary_down()));
         let (mut ac, mut eylem) = (false, None);
-        if yanit.is_pointer_button_down_on() {
+        if sol && yanit.is_pointer_button_down_on() {
             let (bas, acildi) = self.konus_basili.get_or_insert((simdi, false));
             let kalan = BASILI_TUTMA - (simdi - *bas);
             if kalan > 0.0 {
@@ -365,6 +380,24 @@ mod sinama {
         kare(&mut y, vec![]);
         kare(&mut y, vec![Event::Text("X".into())]);
         assert_eq!(y.taslak, "önce söylenen söz. X");
+
+        // Söz sürerken: sondaki imleç metinle ilerler, ortadaki yerinde kalır.
+        y.akani_ekle(&ctx, "iki.");
+        kare(&mut y, vec![]);
+        kare(&mut y, vec![Event::Text("Y".into())]);
+        assert_eq!(y.taslak, "önce söylenen söz. X iki. Y");
+        kare(&mut y, vec![bas(Key::Home, Modifiers::NONE)]);
+        y.akani_ekle(&ctx, "üç.");
+        kare(&mut y, vec![]);
+        kare(&mut y, vec![Event::Text("Z".into())]);
+        assert_eq!(y.taslak, "Zönce söylenen söz. X iki. Y üç. ");
+        // Odak başka yerdeyse geri çekilmez.
+        let kutu = YazmaSatiri::kimlik(&ctx);
+        ctx.memory_mut(|m| m.surrender_focus(kutu));
+        kare(&mut y, vec![]);
+        y.akani_ekle(&ctx, "dört.");
+        kare(&mut y, vec![]);
+        assert!(!y.odakta);
     }
 
     #[test]
@@ -417,6 +450,14 @@ mod sinama {
         let uzunca = bas_birak(&mut y, yer, 1.2);
         assert_eq!(uzunca, Some(YazmaEylemi::Dikte));
         assert!(!Popup::is_any_open(&ctx));
+        let sag = |pressed| Event::PointerButton {
+            pos: yer,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        assert_eq!(kare(&mut y, 990.0, vec![sag(true)]), None);
+        assert_eq!(kare(&mut y, 990.2, vec![sag(false)]), None, "sağ tuş");
         let fare = |pressed| fare(yer, pressed);
         let t = 1000.0;
         kare(&mut y, t + 6.0, fare(true));
