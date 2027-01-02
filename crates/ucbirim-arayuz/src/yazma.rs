@@ -1,14 +1,18 @@
 //! Pencerenin altındaki çok satırlı yazma satırı. CLI'nın kendi girdi satırına ektir: gönderilen
 //! metin oraya, imlecin bulunduğu yere (orada yazı varsa arkasına) işlenir.
 
-use crate::dikte::{Dikte, Gorunum};
+use crate::dikte::{Dikte, Gorunum, KIPLER, MODELLER, kip_adi, model_adi};
 use egui::text::{CCursor, CCursorRange};
 use egui::{
-    Event, Frame, Key, Margin, Modifiers, Panel, Rect, RichText, ScrollArea, Stroke, TextEdit, Ui,
+    Align2, Area, Event, Frame, Key, Margin, Modifiers, Panel, Popup, PopupCloseBehavior,
+    RadioButton, Rect, Response, RichText, ScrollArea, Sense, SetOpenCommand, Stroke, TextEdit, Ui,
 };
 use kilim_pencere::TasarimPaleti;
 use kilim_tema::{Rol, dugme};
-use ucbirim_ayar::{Ayarlar, Eylem};
+use ucbirim_ayar::{Ayarlar, DikteKipi, DikteModeli, Eylem};
+
+/// Konuş düğmesi bu kadar basılı tutulunca seçenekler açılır (saniye).
+const BASILI_TUTMA: f64 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum YazmaEylemi {
@@ -20,6 +24,8 @@ pub(crate) enum YazmaEylemi {
     PanoIste,
     /// Sesle yazmayı başlat ya da bitir.
     Dikte,
+    /// Sesle yazma seçeneklerini değiştir.
+    DikteAyari(DikteKipi, DikteModeli),
 }
 
 #[derive(Default)]
@@ -39,6 +45,8 @@ pub(crate) struct YazmaSatiri {
     /// CLI'nın gösterdiği soluk öneri; taslak boşken ipucu olarak görünür.
     pub(crate) oneri: Option<String>,
     pub(crate) dikte: Dikte,
+    /// Konuş düğmesine basıldığı an; seçenekler açıldıysa bırakılınca bir şey yapılmaz.
+    konus_basili: Option<(f64, bool)>,
 }
 
 pub(crate) fn gonderme_tusu_mu(olay: &Event) -> bool {
@@ -69,13 +77,28 @@ impl YazmaSatiri {
 
     /// Bırakılan dosyaların yollarını taslağın sonuna ekler ve kutuya odaklanır.
     pub(crate) fn sona_ekle(&mut self, yollar: &str) {
+        self.sona_yaz(yollar);
+        self.imlec_sona = true;
+        self.odaklan();
+    }
+
+    /// Söz sürerken gelen bölüm: kullanıcı o sırada başka yerde yazıyor olabilir, odak ve metnin
+    /// ortasındaki imleç yerinde kalır.
+    pub(crate) fn akani_ekle(&mut self, ctx: &egui::Context, metin: &str) {
+        let son = self.taslak.chars().count();
+        let imlec = TextEdit::load_state(ctx, Self::kimlik(ctx))
+            .and_then(|d| d.cursor.char_range())
+            .map(|a| a.primary.index);
+        self.imlec_sona |= imlec.is_none_or(|i| usize::from(i) >= son);
+        self.sona_yaz(metin);
+    }
+
+    fn sona_yaz(&mut self, yollar: &str) {
         if self.taslak.ends_with(|c: char| !c.is_whitespace()) {
             self.taslak.push(' ');
         }
         self.taslak.push_str(yollar);
         self.taslak.push(' ');
-        self.imlec_sona = true;
-        self.odaklan();
     }
 
     pub(crate) fn odaklan(&mut self) {
@@ -128,6 +151,59 @@ impl YazmaSatiri {
             }
             _ => Ok(olay),
         }
+    }
+
+    /// Kısa basış sesle yazmayı başlatır ya da bitirir, basılı tutmak seçenekleri açar.
+    fn konus_dugmesi(&mut self, yanit: &Response, ayar: &Ayarlar) -> Option<YazmaEylemi> {
+        let (simdi, sol) = yanit.ctx.input(|i| (i.time, i.pointer.primary_down()));
+        let (mut ac, mut eylem) = (false, None);
+        if sol && yanit.is_pointer_button_down_on() {
+            let (bas, acildi) = self.konus_basili.get_or_insert((simdi, false));
+            let kalan = BASILI_TUTMA - (simdi - *bas);
+            if kalan > 0.0 {
+                yanit
+                    .ctx
+                    .request_repaint_after(std::time::Duration::from_secs_f64(kalan));
+            } else if !std::mem::replace(acildi, true) {
+                ac = true;
+            }
+        } else if let Some((_, acildi)) = self.konus_basili.take()
+            && !acildi
+            && yanit.contains_pointer()
+        {
+            // egui uzunca basışı tık saymaz; süre dolmadan bırakan da başlatmak istemiştir.
+            eylem = Some(YazmaEylemi::Dikte);
+        }
+        if yanit.clicked() {
+            eylem = Some(YazmaEylemi::Dikte);
+        }
+        let dil = ayar.arayuz_dili;
+        let (kip, model) = (ayar.dikte_kipi, ayar.dikte_modeli);
+        Popup::from_response(yanit)
+            .open_memory(ac.then_some(SetOpenCommand::Bool(true)))
+            .close_behavior(PopupCloseBehavior::CloseOnClick)
+            .show(|ui| {
+                ui.set_min_width(250.0);
+                for k in KIPLER {
+                    if ui.radio(k == kip, kip_adi(k, dil)).clicked() {
+                        eylem = Some(YazmaEylemi::DikteAyari(k, model));
+                    }
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(dil.metin("Model:", "Model:"));
+                    // Konuşurken yazmak yalnız hızlı modelle yetişir.
+                    let canli = kip == DikteKipi::Konusurken;
+                    for m in MODELLER {
+                        let secili = m == if canli { DikteModeli::Hizli } else { model };
+                        let dugme = RadioButton::new(secili, model_adi(m, dil));
+                        if ui.add_enabled(!canli, dugme).clicked() {
+                            eylem = Some(YazmaEylemi::DikteAyari(kip, m));
+                        }
+                    }
+                });
+            });
+        eylem
     }
 
     pub(crate) fn ciz(
@@ -196,18 +272,19 @@ impl YazmaSatiri {
                         Gorunum::Dinliyor(_) => Rol::DugmeBirincil,
                         _ => Rol::DugmeIkincil,
                     };
-                    if ui
-                        .add_enabled(acik, dugme(ui, rol, konus).min_size(egui::vec2(84.0, 0.0)))
+                    let yanit = ui
+                        .add_enabled(acik, dugme(ui, rol, konus).min_size(egui::vec2(84.0, 0.0))
+// Yalnız tık dinlense egui basışı 0,8 saniyede bırakılmış sayar.
+.sense(Sense::click_and_drag()))
                         .on_hover_text(ayar.kisayollar.ipucu(
                             dil.metin(
-                                "Mikrofonla yaz: bas, konuş, yeniden bas. Esc vazgeçer",
-                                "Dictate: press, speak, press again. Esc cancels",
+                                "Mikrofonla yaz: bas, konuş, yeniden bas. Esc vazgeçer. Seçenekler için basılı tut",
+                                "Dictate: press, speak, press again. Esc cancels. Hold for options",
                             ),
                             Eylem::Dikte,
-                        ))
-                        .clicked()
-                    {
-                        eylem = Some(YazmaEylemi::Dikte);
+                        ));
+                    if let Some(e) = self.konus_dugmesi(&yanit, ayar) {
+                        eylem = Some(e);
                     }
                     if ui
                         .add_enabled(
@@ -224,6 +301,24 @@ impl YazmaSatiri {
                     }
                 });
             });
+        // Panelin içinde olsaydı her satırda uçbirim yeniden boyutlanırdı; üstüne biner.
+        if let Some(on) = self.dikte.on_yazi() {
+            let alan = panel.response.rect;
+            Area::new(Self::kimlik(ui.ctx()).with("on-yazi"))
+                .pivot(Align2::LEFT_BOTTOM)
+                .fixed_pos(alan.left_top())
+                .interactable(false)
+                .show(ui.ctx(), |ui| {
+                    Frame::NONE
+                        .fill(palet.yuzey)
+                        .stroke(Stroke::new(1.0, palet.cizgi))
+                        .inner_margin(Margin::symmetric(12, 6))
+                        .show(ui, |ui| {
+                            ui.set_width(alan.width() - 26.0);
+                            ui.label(RichText::new(on).color(palet.soluk));
+                        });
+                });
+        }
         self.yukseklik = panel.response.rect.height();
         self.alan = Some(panel.response.rect);
         eylem
@@ -285,6 +380,116 @@ mod sinama {
         kare(&mut y, vec![]);
         kare(&mut y, vec![Event::Text("X".into())]);
         assert_eq!(y.taslak, "önce söylenen söz. X");
+
+        // Söz sürerken: sondaki imleç metinle ilerler, ortadaki yerinde kalır.
+        y.akani_ekle(&ctx, "iki.");
+        kare(&mut y, vec![]);
+        kare(&mut y, vec![Event::Text("Y".into())]);
+        assert_eq!(y.taslak, "önce söylenen söz. X iki. Y");
+        kare(&mut y, vec![bas(Key::Home, Modifiers::NONE)]);
+        y.akani_ekle(&ctx, "üç.");
+        kare(&mut y, vec![]);
+        kare(&mut y, vec![Event::Text("Z".into())]);
+        assert_eq!(y.taslak, "Zönce söylenen söz. X iki. Y üç. ");
+        // Odak başka yerdeyse geri çekilmez.
+        let kutu = YazmaSatiri::kimlik(&ctx);
+        ctx.memory_mut(|m| m.surrender_focus(kutu));
+        kare(&mut y, vec![]);
+        y.akani_ekle(&ctx, "dört.");
+        kare(&mut y, vec![]);
+        assert!(!y.odakta);
+    }
+
+    #[test]
+    fn konus_kisa_basista_baslar_basili_tutunca_secenek_acar() {
+        let ctx = egui::Context::default();
+        let mut y = YazmaSatiri::default();
+        let ekran = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 400.0));
+        let kare = |y: &mut YazmaSatiri, t: f64, events: Vec<Event>| {
+            let girdi = egui::RawInput {
+                screen_rect: Some(ekran),
+                time: Some(t),
+                events,
+                ..Default::default()
+            };
+            let mut eylem = None;
+            ctx.run_ui(girdi, |ui| {
+                let palet = TasarimPaleti::baglamdan(ui.ctx());
+                eylem = eylem.or(y.ciz(ui, &palet, &Ayarlar::default()));
+            })
+            .textures_delta
+            .clear();
+            eylem
+        };
+        // Panelin yeri ikinci karede oturur.
+        kare(&mut y, 0.0, vec![]);
+        kare(&mut y, 0.1, vec![]);
+        let alan = y.alan.unwrap();
+        let fare = |yer, pressed| {
+            vec![
+                Event::PointerMoved(yer),
+                Event::PointerButton {
+                    pos: yer,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]
+        };
+        let mut t = 1.0;
+        let mut bas_birak = |y: &mut YazmaSatiri, yer, sure: f64| {
+            t += 2.0;
+            kare(y, t - 0.5, vec![Event::PointerMoved(yer)]);
+            assert_eq!(kare(y, t, fare(yer, true)), None, "basınca değil bırakınca");
+            kare(y, t + sure, fare(yer, false))
+        };
+        let yer = (0..alan.width() as usize / 10)
+            .map(|i| egui::pos2(alan.right() - 10.0 * i as f32, alan.center().y))
+            .find(|yer| bas_birak(&mut y, *yer, 0.1) == Some(YazmaEylemi::Dikte))
+            .expect("Konuş düğmesi bulunamadı");
+        let uzunca = bas_birak(&mut y, yer, 1.2);
+        assert_eq!(uzunca, Some(YazmaEylemi::Dikte));
+        assert!(!Popup::is_any_open(&ctx));
+        let sag = |pressed| Event::PointerButton {
+            pos: yer,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        assert_eq!(kare(&mut y, 990.0, vec![sag(true)]), None);
+        assert_eq!(kare(&mut y, 990.2, vec![sag(false)]), None, "sağ tuş");
+        let fare = |pressed| fare(yer, pressed);
+        let t = 1000.0;
+        kare(&mut y, t + 6.0, fare(true));
+        kare(&mut y, t + 7.4, vec![]);
+        assert!(!Popup::is_any_open(&ctx), "süre dolmadı");
+        kare(&mut y, t + 7.6, vec![]);
+        assert!(Popup::is_any_open(&ctx));
+        assert_eq!(kare(&mut y, t + 8.0, fare(false)), None, "kayıt başlamaz");
+        kare(&mut y, t + 8.1, vec![]);
+        assert!(Popup::is_any_open(&ctx), "bırakınca açık kalır");
+    }
+
+    #[test]
+    fn on_yazi_satirin_boyunu_degistirmez() {
+        let ctx = egui::Context::default();
+        let boy = |dikte: Dikte| {
+            let mut y = YazmaSatiri {
+                dikte,
+                ..Default::default()
+            };
+            for _ in 0..2 {
+                ctx.run_ui(egui::RawInput::default(), |ui| {
+                    let palet = TasarimPaleti::baglamdan(ui.ctx());
+                    y.ciz(ui, &palet, &Ayarlar::default());
+                })
+                .textures_delta
+                .clear();
+            }
+            y.yukseklik
+        };
+        let uzun = "söylenen söz akıyor ".repeat(60);
+        assert_eq!(boy(Dikte::default()), boy(Dikte::on_yazili(&uzun)));
     }
 
     #[test]

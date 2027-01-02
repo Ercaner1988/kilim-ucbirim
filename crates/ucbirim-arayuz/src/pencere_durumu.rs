@@ -348,6 +348,14 @@ impl UcbirimUygulamasi {
             YazmaEylemi::Gonder => self.yazma_gonder(ctx, true),
             YazmaEylemi::Ekle => self.yazma_gonder(ctx, false),
             YazmaEylemi::Dikte => self.dikteyi_degistir(ctx),
+            YazmaEylemi::DikteAyari(kip, model) => {
+                self.ayar.dikte_kipi = kip;
+                self.ayar.dikte_modeli = model;
+                if let Err(e) = Ayarlar::dikteyi_kaydet(kip, model) {
+                    self.ayar_kaydedilemedi(&e);
+                }
+                self.yazma.odaklan();
+            }
             YazmaEylemi::PanoIste => {
                 let olay = self.kutuya_yapistir(ctx);
                 self.yazma.ertelenen.extend(olay);
@@ -370,10 +378,15 @@ impl UcbirimUygulamasi {
     pub(crate) fn dikte_sonucunu_al(&mut self, ctx: &Context) {
         let dil = self.ayar.arayuz_dili;
         match self.yazma.dikte.sonuc(Secim::from(&self.ayar)) {
+            Some(Ok(metin)) if matches!(self.yazma.dikte.gorunum(), Gorunum::Dinliyor(_)) => {
+                self.yazma.akani_ekle(ctx, &metin);
+            }
             Some(Ok(metin)) if !metin.is_empty() => self.yazma.sona_ekle(&metin),
             Some(Ok(_)) => self.bildir(DikteHatasi::SesYok.metin(dil)),
             Some(Err(e)) => {
-                if let DikteHatasi::Yarim { metin, .. } = &e {
+                if let DikteHatasi::Yarim { metin, .. } = &e
+                    && !metin.is_empty()
+                {
                     self.yazma.sona_ekle(metin);
                 }
                 self.bildir(e.metin(dil));
@@ -393,12 +406,16 @@ impl UcbirimUygulamasi {
             self.yazma.odagi_birak(ctx);
         }
         if let Err(e) = Ayarlar::yazma_satirini_kaydet(acik) {
-            let mesaj = self
-                .ayar
-                .arayuz_dili
-                .metin("Ayar kaydedilemedi", "Settings not saved");
-            self.bildir(format!("{mesaj}: {e}"));
+            self.ayar_kaydedilemedi(&e);
         }
+    }
+
+    fn ayar_kaydedilemedi(&mut self, e: &dyn std::fmt::Display) {
+        let mesaj = self
+            .ayar
+            .arayuz_dili
+            .metin("Ayar kaydedilemedi", "Settings not saved");
+        self.bildir(format!("{mesaj}: {e}"));
     }
 
     /// Pencere görünmese de süren işler: uygulama konsolları, biten oturumlar, köprü. Ana pencere

@@ -78,6 +78,8 @@ pub enum DikteKipi {
     Parcali,
     /// Bitince bir kerede; motor sözün tamamını bağlamıyla görür.
     Toplu,
+    /// Söz söylenirken yazı da akar; yetişebilmek için her zaman hızlı model çevirir.
+    Konusurken,
 }
 
 /// Sesle yazma hangi modelle çevirsin?
@@ -250,6 +252,15 @@ impl Ayarlar {
         let yol = Self::dosya_yolu().ok_or(AyarHatasi::DizinYok)?;
         let mut kayitli = Self::yukle_yoldan(&yol)?;
         kayitli.yazma_satiri = acik;
+        kayitli.kaydet_yola(&yol)
+    }
+
+    /// Yalnız sesle yazma seçimini diske işler; bkz. [`Self::yazma_satirini_kaydet`].
+    pub fn dikteyi_kaydet(kip: DikteKipi, model: DikteModeli) -> Result<(), AyarHatasi> {
+        let yol = Self::dosya_yolu().ok_or(AyarHatasi::DizinYok)?;
+        let mut kayitli = Self::yukle_yoldan(&yol)?;
+        kayitli.dikte_kipi = kip;
+        kayitli.dikte_modeli = model;
         kayitli.kaydet_yola(&yol)
     }
 
