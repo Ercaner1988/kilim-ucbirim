@@ -25,6 +25,8 @@ const EN_KISA: Duration = Duration::from_millis(400);
 /// parça bu yüzden bir pencereyi doldurmaya yakın seçilir.
 const PARCA_EN_AZ: usize = 20 * HIZ as usize;
 const PARCA_EN_COK: usize = 28 * HIZ as usize;
+/// Söz akarken kesinleşen bölüm kısa olabilir: gecikmeyi ön yazı örter.
+const CANLI_EN_AZ: usize = 8 * HIZ as usize;
 const PARCA_BAKIS: Duration = Duration::from_millis(300);
 /// Bundan sessiz kayıtta söz yoktur; whisper sessizliğe metin uydurabilir.
 const SESSIZLIK: u16 = 330;
@@ -45,8 +47,34 @@ impl From<&Ayarlar> for Secim {
         Self {
             dil: a.arayuz_dili,
             kip: a.dikte_kipi,
-            model: a.dikte_modeli,
+            model: match a.dikte_kipi {
+                // Ölçüldü: büyük model söze yetişemiyor, ikisi birlikte birbirini yavaşlatıyor.
+                DikteKipi::Konusurken => DikteModeli::Hizli,
+                _ => a.dikte_modeli,
+            },
         }
+    }
+}
+
+pub(crate) const KIPLER: [DikteKipi; 3] =
+    [DikteKipi::Konusurken, DikteKipi::Parcali, DikteKipi::Toplu];
+pub(crate) const MODELLER: [DikteModeli; 2] = [DikteModeli::Dogru, DikteModeli::Hizli];
+
+pub(crate) fn kip_adi(kip: DikteKipi, dil: ArayuzDili) -> &'static str {
+    match kip {
+        DikteKipi::Konusurken => dil.metin("Konuşurken yaz", "Type while speaking"),
+        DikteKipi::Parcali => dil.metin(
+            "Uzun konuşmayı duraklamalarda çevir",
+            "Transcribe long speech at pauses",
+        ),
+        DikteKipi::Toplu => dil.metin("Bitince toplu çevir", "Transcribe all at the end"),
+    }
+}
+
+pub(crate) fn model_adi(model: DikteModeli, dil: ArayuzDili) -> &'static str {
+    match model {
+        DikteModeli::Dogru => dil.metin("Doğru", "Accurate"),
+        DikteModeli::Hizli => dil.metin("Hızlı", "Fast"),
     }
 }
 
@@ -125,6 +153,25 @@ struct Parcali {
     sonuc: Receiver<Result<String, DikteHatasi>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tur {
+    /// Satıra girecek metin.
+    Kesin,
+    /// Söz sürerken gösterilip atılan ön yazı.
+    On,
+}
+
+/// Söz sürerken akan yazı.
+#[derive(Default)]
+struct Canli {
+    /// Kesinleşip satıra henüz eklenmemiş bölüm.
+    kesin: String,
+    /// Söz sürdükçe değişebilen ön yazı.
+    on: String,
+    /// Satıra bir bölüm verildi mi?
+    verildi: bool,
+}
+
 #[derive(Default)]
 enum Durum {
     #[default]
@@ -142,6 +189,8 @@ enum Durum {
 #[derive(Default)]
 pub(crate) struct Dikte {
     durum: Durum,
+    /// Yalnız `DikteKipi::Konusurken` kaydında vardır.
+    canli: Option<Arc<Mutex<Canli>>>,
 }
 
 /// Düğmenin göstereceği durum.
@@ -161,13 +210,32 @@ impl Dikte {
         }
     }
 
+    /// Söz sürerken gösterilecek, daha kesinleşmemiş yazı.
+    pub(crate) fn on_yazi(&self) -> Option<String> {
+        let on = self.canli.as_ref()?.lock().on.clone();
+        (!on.is_empty()).then_some(on)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn on_yazili(on: &str) -> Self {
+        let canli = Canli {
+            on: on.into(),
+            ..Default::default()
+        };
+        Self {
+            canli: Some(Arc::new(Mutex::new(canli))),
+            ..Default::default()
+        }
+    }
+
     /// Boştaysa dinlemeye başlar, dinliyorsa bitirip yazıya çevirir. Çevirirken bir şey yapmaz.
     pub(crate) fn degistir(&mut self, secim: Secim) -> Result<(), DikteHatasi> {
         match std::mem::take(&mut self.durum) {
             Durum::Bos => {
                 // Model konuşma sürerken yüklensin; bitince beklenmesin.
                 sunucuyu_hazirla(&dikte_klasoru(), secim.model)?;
-                self.durum = dinle(secim)?;
+                self.canli = (secim.kip == DikteKipi::Konusurken).then(Arc::default);
+                self.durum = dinle(secim, self.canli.clone())?;
             }
             Durum::Dinliyor {
                 mikrofon,
@@ -196,7 +264,7 @@ impl Dikte {
                 let ornekler = std::mem::take(&mut kayit.lock().ornekler);
                 let (gonder, al) = channel();
                 std::thread::spawn(move || {
-                    let sonuc = yaziya_cevir(&ornekler, secim);
+                    let sonuc = yaziya_cevir(&ornekler, secim, Tur::Kesin);
                     // Alıcı yoksa kullanıcı vazgeçmiştir; metin atılır.
                     drop(gonder.send(sonuc));
                 });
@@ -209,11 +277,19 @@ impl Dikte {
 
     /// Kaydı ya da süren çeviriyi atar; bir şey atıldıysa `true`.
     pub(crate) fn vazgec(&mut self) -> bool {
+        self.canli = None;
         !matches!(std::mem::take(&mut self.durum), Durum::Bos)
     }
 
-    /// Her karede çağrılır: süresi dolan kaydı bitirir, hazır metni bir kez verir.
+    /// Her karede çağrılır: süresi dolan kaydı bitirir, hazır metni bir kez verir. Söz akarken
+    /// kesinleşen bölümleri de verir.
     pub(crate) fn sonuc(&mut self, secim: Secim) -> Option<Result<String, DikteHatasi>> {
+        if let Some(c) = &self.canli {
+            let kesin = std::mem::take(&mut c.lock().kesin);
+            if !kesin.is_empty() {
+                return Some(Ok(kesin));
+            }
+        }
         match &self.durum {
             Durum::Bos => None,
             Durum::Dinliyor { bas, kayit, .. } => {
@@ -231,7 +307,9 @@ impl Dikte {
                     }
                 };
                 self.durum = Durum::Bos;
-                Some(sonuc)
+                let verildi = self.canli.take().is_some_and(|c| c.lock().verildi);
+                // Söz satıra zaten aktıysa sonda boş kalan bölüm "ses yok" demek değildir.
+                (!verildi || !matches!(&sonuc, Ok(m) if m.is_empty())).then_some(sonuc)
             }
         }
     }
@@ -245,7 +323,7 @@ fn dikte_klasoru() -> PathBuf {
         .join("dikte")
 }
 
-fn dinle(secim: Secim) -> Result<Durum, DikteHatasi> {
+fn dinle(secim: Secim, canli: Option<Arc<Mutex<Canli>>>) -> Result<Durum, DikteHatasi> {
     let kayit = Arc::new(Mutex::new(Kayit::default()));
     let mikrofon = Mikrofon {
         dur: Arc::new(AtomicBool::new(false)),
@@ -265,12 +343,13 @@ fn dinle(secim: Secim) -> Result<Durum, DikteHatasi> {
         Ok(Err(e)) => return Err(DikteHatasi::Mikrofon(e)),
         Err(e) => return Err(DikteHatasi::Mikrofon(e.to_string())),
     }
-    let parcali = (secim.kip == DikteKipi::Parcali).then(|| {
+    let parcali = (secim.kip != DikteKipi::Toplu).then(|| {
         let (bitir, bitti) = channel();
         let (gonder, sonuc) = channel();
         let kayit = Arc::clone(&kayit);
         std::thread::spawn(move || {
-            if let Some(s) = parca_parca(&kayit, &bitti, |ses| yaziya_cevir(ses, secim)) {
+            let cevir = |ses: &[i16], tur| yaziya_cevir(ses, secim, tur);
+            if let Some(s) = parca_parca(&kayit, &bitti, cevir, canli.as_deref()) {
                 // Alıcı yoksa kullanıcı vazgeçmiştir; metin atılır.
                 drop(gonder.send(s));
             }
@@ -286,14 +365,23 @@ fn dinle(secim: Secim) -> Result<Durum, DikteHatasi> {
 }
 
 /// Kayıt sürerken duraklamalardan böldüğü parçaları, `bitti` gelince de kalanı çevirir.
-/// Kullanıcı vazgeçtiyse `None`.
+/// Kullanıcı vazgeçtiyse `None`. `canli` varsa biten parça beklemeden ona yazılır, sürmekte olan
+/// söz de ön yazı olarak yeniden yeniden çevrilir.
 fn parca_parca(
     kayit: &Mutex<Kayit>,
     bitti: &Receiver<()>,
-    cevir: impl Fn(&[i16]) -> Result<String, DikteHatasi>,
+    cevir: impl Fn(&[i16], Tur) -> Result<String, DikteHatasi>,
+    canli: Option<&Mutex<Canli>>,
 ) -> Option<Result<String, DikteHatasi>> {
     let mut metinler: Vec<String> = Vec::new();
+    let en_az = if canli.is_some() {
+        CANLI_EN_AZ
+    } else {
+        PARCA_EN_AZ
+    };
     let mut bas = 0;
+    // Ön yazısı çevrilmiş örneklerin sonu.
+    let mut on_son = 0;
     loop {
         let son = match bitti.recv_timeout(PARCA_BAKIS) {
             Ok(()) => true,
@@ -306,20 +394,58 @@ fn parca_parca(
             let boy = if son {
                 kalan.len()
             } else {
-                kesme_yeri(kalan).unwrap_or(0)
+                kesme_yeri(kalan, en_az).unwrap_or(0)
             };
+            let yeni = k.ornekler.get(on_son..).unwrap_or_default();
+            if let Some(c) = canli
+                && boy == 0
+                && !son
+                && yeni.len() >= HIZ as usize
+                && ses_var_mi(yeni)
+            {
+                let sozler = kalan.to_vec();
+                on_son = k.ornekler.len();
+                drop(k);
+                // Ön yazı yitse de olur: aynı ses kesinleşirken yeniden çevrilir.
+                if let Ok(on) = cevir(&sozler, Tur::On)
+                    && !takildi_mi(&on, sozler.len())
+                {
+                    c.lock().on = on;
+                }
+                continue;
+            }
             kalan[..boy].to_vec()
         };
+        if let Some(c) = canli
+            && son
+        {
+            // Satıra daha alınmamış bölüm sonuçla birlikte gitsin, sırası bozulmasın.
+            let kesin = std::mem::take(&mut c.lock().kesin);
+            metinler.extend((!kesin.is_empty()).then_some(kesin));
+        }
         if ses_var_mi(&parca) {
-            let mut yanit = cevir(&parca);
+            let mut yanit = cevir(&parca, Tur::Kesin);
             if son && yanit.is_err() {
                 // Sonraki tur yok; geçici hata burada bir kez daha denenir.
-                yanit = cevir(&parca);
+                yanit = cevir(&parca, Tur::Kesin);
             }
             match yanit {
                 Ok(m) if m.is_empty() => {}
-                Ok(m) => metinler.push(m),
-                Err(DikteHatasi::Motor(neden)) if son && !metinler.is_empty() => {
+                Ok(m) => match canli {
+                    Some(c) if !son => {
+                        let mut c = c.lock();
+                        if !c.kesin.is_empty() {
+                            c.kesin.push(' ');
+                        }
+                        c.kesin.push_str(&m);
+                        c.on.clear();
+                        c.verildi = true;
+                    }
+                    _ => metinler.push(m),
+                },
+                Err(DikteHatasi::Motor(neden))
+                    if son && (!metinler.is_empty() || canli.is_some_and(|c| c.lock().verildi)) =>
+                {
                     let metin = metinler.join(" ");
                     return Some(Err(DikteHatasi::Yarim { metin, neden }));
                 }
@@ -337,11 +463,11 @@ fn parca_parca(
 
 /// Konuşmanın bölünebileceği duraklamanın ortası: bir pencereye sığan son duraklama, yoksa
 /// sonraki ilk duraklama. Eşik ortamın gürültüsüne göre seçilir.
-fn kesme_yeri(ornekler: &[i16]) -> Option<usize> {
+fn kesme_yeri(ornekler: &[i16], en_az: usize) -> Option<usize> {
     const KARE: usize = HIZ as usize * 30 / 1000;
     /// 0,6 saniye: sözcük arası değil, tümce arası.
     const DURAKLAMA: usize = 20;
-    if ornekler.len() < PARCA_EN_AZ {
+    if ornekler.len() < en_az {
         return None;
     }
     let guc: Vec<u64> = ornekler
@@ -363,7 +489,7 @@ fn kesme_yeri(ornekler: &[i16]) -> Option<usize> {
     for dizi in guc.chunk_by(|a, b| (*a <= esik) == (*b <= esik)) {
         let orta = (kare + dizi.len() / 2) * KARE;
         kare += dizi.len();
-        if dizi[0] > esik || dizi.len() < DURAKLAMA || orta < PARCA_EN_AZ {
+        if dizi[0] > esik || dizi.len() < DURAKLAMA || orta < en_az {
             continue;
         }
         if orta > PARCA_EN_COK {
@@ -446,6 +572,12 @@ fn mikrofonu_oku(
         }
     }
     istemci.stop_stream().map_err(hata)
+}
+
+/// Sözcük ortasında kesilen seste motor bir heceye takılıp yineleyebilir; kimse saniyede 30 harf
+/// söyleyemez.
+fn takildi_mi(metin: &str, ornek: usize) -> bool {
+    metin.chars().count() > 20 + ornek * 30 / HIZ as usize
 }
 
 fn ses_var_mi(ornekler: &[i16]) -> bool {
@@ -610,13 +742,13 @@ fn baglan(kapi: u16) -> Result<TcpStream, DikteHatasi> {
     }
 }
 
-fn yaziya_cevir(ornekler: &[i16], secim: Secim) -> Result<String, DikteHatasi> {
+fn yaziya_cevir(ornekler: &[i16], secim: Secim, tur: Tur) -> Result<String, DikteHatasi> {
     let kapi = sunucuyu_hazirla(&dikte_klasoru(), secim.model)?;
     let akis = baglan(kapi)?;
-    iste(akis, &wav(ornekler), secim.dil).map_err(|e| DikteHatasi::Motor(e.to_string()))
+    iste(akis, &wav(ornekler), secim.dil, tur).map_err(|e| DikteHatasi::Motor(e.to_string()))
 }
 
-fn iste(mut akis: TcpStream, wav: &[u8], dil: ArayuzDili) -> std::io::Result<String> {
+fn iste(mut akis: TcpStream, wav: &[u8], dil: ArayuzDili, tur: Tur) -> std::io::Result<String> {
     const SINIR: &str = "kilim-dikte-7d1f0c52";
     let (kod, ipucu) = match dil {
         ArayuzDili::Tr => (
@@ -633,6 +765,11 @@ fn iste(mut akis: TcpStream, wav: &[u8], dil: ArayuzDili) -> std::io::Result<Str
         ("language", kod),
         ("prompt", ipucu),
         ("response_format", "json"),
+        // Motor takıldığında baştan dener; ölçüldü: 25 saniye sürebiliyor, ön yazı beklemesin.
+        (
+            "temperature_inc",
+            if tur == Tur::On { "0.0" } else { "0.2" },
+        ),
     ] {
         write!(
             govde,
@@ -735,6 +872,16 @@ mod sinama {
     }
 
     #[test]
+    fn takilan_on_yazi_gosterilmez() {
+        let sn = |s: f32| (s * HIZ as f32) as usize;
+        let takilan = format!("Japonlar en büyüğü 7000{}", ".000".repeat(60));
+        assert!(takildi_mi(&takilan, sn(5.6)));
+        let hizli = "Japonlar en büyüğü Honshu olan 7000 civarında adaya sahiptir ki bu durum";
+        assert!(!takildi_mi(hizli, sn(4.0)));
+        assert!(!takildi_mi("Evet, tamam.", sn(0.5)));
+    }
+
+    #[test]
     fn sessiz_kayit_soz_sayilmaz() {
         assert!(!ses_var_mi(&[0, 130, -200]));
         assert!(ses_var_mi(&[0, -1_600]));
@@ -752,7 +899,7 @@ mod sinama {
 
     #[test]
     fn uzun_konusma_yalniz_duraklamadan_bolunur() {
-        let sn = |v: &[(f32, i16)]| kesme_yeri(&ses(v)).map(|n| n as f32 / HIZ as f32);
+        let sn = |v: &[(f32, i16)]| kesme_yeri(&ses(v), PARCA_EN_AZ).map(|n| n as f32 / HIZ as f32);
         let yakin =
             |v: Option<f32>, b: f32| assert!(v.is_some_and(|v| (v - b).abs() < 0.1), "{v:?}");
         assert_eq!(sn(&[(10.0, 3000), (1.0, 20), (5.0, 3000)]), None, "kısa");
@@ -788,16 +935,21 @@ mod sinama {
         });
         let (bitir, bitti) = channel();
         let boylar = Mutex::new(Vec::new());
-        let sonuc = parca_parca(&kayit, &bitti, |ses| {
-            let mut b = boylar.lock();
-            b.push(ses.len());
-            match b.len() {
-                1 => return Err(DikteHatasi::Motor("geçici".into())),
-                2 => bitir.send(()).unwrap(),
-                _ => {}
-            }
-            Ok(format!("p{}", b.len()))
-        });
+        let sonuc = parca_parca(
+            &kayit,
+            &bitti,
+            |ses, _| {
+                let mut b = boylar.lock();
+                b.push(ses.len());
+                match b.len() {
+                    1 => return Err(DikteHatasi::Motor("geçici".into())),
+                    2 => bitir.send(()).unwrap(),
+                    _ => {}
+                }
+                Ok(format!("p{}", b.len()))
+            },
+            None,
+        );
         assert_eq!(sonuc.unwrap().unwrap(), "p2 p3");
         let boylar = boylar.into_inner();
         assert_eq!(boylar[0], boylar[1], "aynı parça yeniden denenir");
@@ -805,7 +957,7 @@ mod sinama {
 
         let (bitir, bitti) = channel::<()>();
         drop(bitir);
-        assert!(parca_parca(&kayit, &bitti, |_| unreachable!()).is_none());
+        assert!(parca_parca(&kayit, &bitti, |_, _| unreachable!(), None).is_none());
     }
 
     #[test]
@@ -818,16 +970,21 @@ mod sinama {
             });
             let (bitir, bitti) = channel();
             let sira = std::cell::Cell::new(0);
-            parca_parca(&kayit, &bitti, |_| {
-                sira.set(sira.get() + 1);
-                if sira.get() == 1 {
-                    bitir.send(()).unwrap();
-                }
-                if hatali.contains(&sira.get()) {
-                    return Err(DikteHatasi::Motor("koptu".into()));
-                }
-                Ok(format!("p{}", sira.get()))
-            })
+            parca_parca(
+                &kayit,
+                &bitti,
+                |_, _| {
+                    sira.set(sira.get() + 1);
+                    if sira.get() == 1 {
+                        bitir.send(()).unwrap();
+                    }
+                    if hatali.contains(&sira.get()) {
+                        return Err(DikteHatasi::Motor("koptu".into()));
+                    }
+                    Ok(format!("p{}", sira.get()))
+                },
+                None,
+            )
             .unwrap()
         };
         assert_eq!(dene(&[2]).unwrap(), "p1 p3", "bir kez daha denenir");
@@ -837,6 +994,77 @@ mod sinama {
         ));
         // Hiç metin yoksa yarım sayılmaz.
         assert!(matches!(dene(&[1, 2, 3]), Err(DikteHatasi::Motor(_))));
+    }
+
+    #[test]
+    fn konusurken_yazi_akar_bolum_duraklamada_kesinlesir() {
+        let kayit = Mutex::new(Kayit {
+            ornekler: ses(&[(5.0, 3000)]),
+            hata: None,
+        });
+        let canli = Arc::new(Mutex::new(Canli::default()));
+        let (bitir, bitti) = channel();
+        let sira = std::cell::Cell::new(0);
+        let boylar = Mutex::new(Vec::new());
+        let cevir = |parca: &[i16], tur| {
+            sira.set(sira.get() + 1);
+            boylar.lock().push(parca.len());
+            let beklenen = if matches!(sira.get(), 1 | 3) {
+                Tur::On
+            } else {
+                Tur::Kesin
+            };
+            assert_eq!(tur, beklenen);
+            match sira.get() {
+                // Ön yazı çevrilirken söz sürer, sonra duraklar.
+                1 => {
+                    let ek = ses(&[(5.0, 3000), (1.0, 20), (2.0, 3000)]);
+                    // Kilit çeviri sürerken boştadır, yoksa mikrofon ses yitirirdi.
+                    kayit.try_lock().unwrap().ornekler.extend(ek);
+                }
+                2 => assert_eq!(canli.lock().on, "p1", "ön yazı görünür"),
+                3 => {
+                    let c = canli.lock();
+                    assert_eq!((c.kesin.as_str(), c.on.as_str()), ("p2", ""));
+                    bitir.send(()).unwrap();
+                }
+                _ => {}
+            }
+            Ok(format!("p{}", sira.get()))
+        };
+        let sonuc = parca_parca(&kayit, &bitti, cevir, Some(&canli));
+        // Satıra alınmamış bölüm sonuçla birlikte, sırasıyla gelir; ön yazı metne karışmaz.
+        assert_eq!(sonuc.unwrap().unwrap(), "p2 p4");
+        let b = boylar.into_inner();
+        assert_eq!(b[2], b[3], "ön yazı yalnız kesinleşmemiş sesten çevrilir");
+        assert_eq!(b[1] + b[3], kayit.lock().ornekler.len(), "söz atlanmaz");
+    }
+
+    #[test]
+    fn akan_bolumler_bir_kez_verilir_bos_son_ses_yok_sayilmaz() {
+        let secim = Secim::from(&Ayarlar {
+            dikte_kipi: DikteKipi::Konusurken,
+            dikte_modeli: DikteModeli::Dogru,
+            ..Default::default()
+        });
+        assert_eq!(secim.model, DikteModeli::Hizli);
+        let (gonder, al) = channel();
+        let canli = Canli {
+            kesin: "ilk bölüm.".into(),
+            on: "iki".into(),
+            verildi: true,
+        };
+        let mut d = Dikte {
+            durum: Durum::Yaziyor(al),
+            canli: Some(Arc::new(Mutex::new(canli))),
+        };
+        assert_eq!(d.on_yazi().as_deref(), Some("iki"));
+        assert_eq!(d.sonuc(secim).unwrap().unwrap(), "ilk bölüm.");
+        assert!(d.sonuc(secim).is_none());
+        gonder.send(Ok(String::new())).unwrap();
+        assert!(d.sonuc(secim).is_none());
+        assert_eq!(d.gorunum(), Gorunum::Bos);
+        assert_eq!(d.on_yazi(), None);
     }
 
     #[test]
@@ -893,7 +1121,10 @@ mod sinama {
             gelen
         });
         let akis = TcpStream::connect((Ipv4Addr::LOCALHOST, kapi)).unwrap();
-        assert_eq!(iste(akis, b"RIFFxx", ArayuzDili::Tr).unwrap(), "tamam");
+        assert_eq!(
+            iste(akis, b"RIFFxx", ArayuzDili::Tr, Tur::On).unwrap(),
+            "tamam"
+        );
         let gelen = sunucu.join().unwrap();
         let metin = String::from_utf8_lossy(&gelen);
         let (baslik, govde) = metin.split_once("\r\n\r\n").unwrap();
@@ -902,6 +1133,10 @@ mod sinama {
             "{baslik}"
         );
         assert!(govde.contains("name=\"language\"\r\n\r\ntr\r\n"), "{govde}");
+        assert!(
+            govde.contains("name=\"temperature_inc\"\r\n\r\n0.0\r\n"),
+            "{govde}"
+        );
         assert!(govde.contains("RIFFxx"), "{govde}");
     }
 }
